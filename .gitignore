@@ -1,0 +1,18 @@
+# Sensitive & user-specific credentials / links
+nord_creds.enc
+nord_socks5_link.txt
+xray_nord_socks_outbound.json
+
+# Generated scan outputs & cached server lists
+nord_servers.json
+clean_nord_ips.csv
+clean_nord_ips.txt
+protocol_diagnostic.txt
+verified_best_server.txt
+bad_subnets.json
+nord_root.der
+ovpn_configs/
+zapret_test/
+
+# Local Windows shortcut (contains machine-specific absolute paths)
+*.lnk

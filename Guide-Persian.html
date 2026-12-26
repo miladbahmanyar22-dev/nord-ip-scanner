@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>آموزش صفر تا صد NordVPN Clean IP Scanner V3</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0f1420;
+      --card: #171e2e;
+      --surface: #111726;
+      --border: #26324d;
+      --text: #eef2ff;
+      --muted: #9aa7c7;
+      --primary: #4682ff;
+      --primary-hover: #3570ec;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
+      background: radial-gradient(circle at top right, #1b2847 0%, var(--bg) 55%);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .shell {
+      width: 100%;
+      max-width: 780px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #4f8cff, #2045c8);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 14px;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .title { font-weight: 700; font-size: 16px; }
+    .counter { font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .progress-track {
+      height: 6px;
+      background: var(--surface);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 14px 0 20px;
+      border: 1px solid var(--border);
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #4682ff, #60a5fa);
+      width: 12.5%;
+      transition: width 0.3s ease;
+    }
+    #slidesWrap {
+      display: grid;
+      align-items: start;
+    }
+    .slide {
+      grid-area: 1 / 1;
+      visibility: hidden;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(6px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .slide.active {
+      visibility: visible;
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+    h2 { margin: 0 0 10px; font-size: 20px; font-weight: 800; }
+    p { margin: 0 0 14px; font-size: 14px; line-height: 1.9; color: var(--muted); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 13px;
+      line-height: 1.8;
+    }
+    .box-title { font-weight: 700; margin-bottom: 6px; color: var(--text); }
+    .ltr { direction: ltr; unicode-bidi: embed; display: inline-block; font-family: Consolas, monospace; }
+    code {
+      background: rgba(70, 130, 255, 0.14);
+      color: #93c5fd;
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-family: Consolas, monospace;
+      font-size: 12.5px;
+      direction: ltr;
+      unicode-bidi: embed;
+    }
+    .pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pill-blue { background: rgba(70, 130, 255, 0.2); color: #93c5fd; }
+    .pill-warn { background: rgba(251, 191, 36, 0.2); color: var(--warning); }
+    .ok { color: var(--success); font-weight: 700; }
+    .err { color: var(--danger); font-weight: 700; }
+    .warn { color: var(--warning); font-weight: 700; }
+    .head-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    ol { margin: 6px 0 0; padding-right: 20px; font-size: 13.5px; line-height: 2; color: var(--muted); }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 22px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    button.nav-btn {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 9px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    button.nav-btn.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    button.nav-btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
+    button.nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .dots { display: flex; align-items: center; gap: 7px; }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      cursor: pointer;
+      padding: 0;
+      transition: all 0.25s ease;
+    }
+    .dot.active { width: 24px; background: var(--primary); border-color: var(--primary); }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge" id="stepBadge">۱</span>
+        <span class="title" id="headerTitle">معرفی ابزار و ساختار پوشه</span>
+      </div>
+      <span class="counter" id="stepCounter">اسلاید ۱ از ۸</span>
+    </header>
+
+    <div class="progress-track"><div class="progress-fill" id="progressBar"></div></div>
+
+    <div id="slidesWrap">
+      <!-- Slide 1 -->
+      <section class="slide active" data-title="معرفی ابزار و ساختار پوشه">
+        <h2>اسکنر ضد-DPI سرورهای NordVPN چیست؟</h2>
+        <p>این ابزار سبک و بدون نیاز به نصب هیچ پکیج اضافه‌ای، بیش از <b>۱۰,۰۰۰ سرور رسمی NordVPN</b> را به‌صورت موازی روی اینترنت شما بررسی می‌کند تا دقیقاً بفهمید کدام پروتکل و کدام سرورها واقعاً باز، کم‌پینگ و پایدارند.</p>
+        <div class="grid">
+          <div class="box">
+            <div class="box-title"><span class="ltr">Run-Scanner.bat</span></div>
+            منوی اجرایی اصلی و سریع ابزار (گزینه‌های ۰ تا ۱۰ و R).
+          </div>
+          <div class="box">
+            <div class="box-title"><span class="ltr">Scan-NordIPs.ps1</span></div>
+            موتور ۳ مرحله‌ای اسکن موازی (۱۰۰ ترد) و تست واقعی DPI.
+          </div>
+          <div class="box">
+            <div class="box-title"><span class="ltr">NordVPN Scanner.lnk</span></div>
+            شورتکات آماده با آیکون اختصاصی (قابل کپی روی دسکتاپ).
+          </div>
+        </div>
+      </section>
+
+      <!-- Slide 2 -->
+      <section class="slide" data-title="قدم اول: آپدیت لیست آفلاین سرورها">
+        <div class="head-row">
+          <h2>قدم اول: دانلود لیست سرورها (گزینه ۶)</h2>
+          <span class="pill pill-blue">VPN روشن</span>
+        </div>
+        <p>چون API رسمی NordVPN ممکن است بدون فیلترشکن باز نشود، فقط <b>بار اول</b> (یا هفته‌ای یک‌بار) با فیلترشکن روشن، فایل <code>Run-Scanner.bat</code> را باز کنید و عدد <b>6</b> را بزنید.</p>
+        <div class="box">
+          <div class="box-title">چه اطلاعاتی در <code>nord_servers.json</code> ذخیره می‌شود؟</div>
+          • کل سرورهای <b>NordWhisper</b>، <b>OpenVPN TCP</b>، <b>IKEv2</b> و <b>SOCKS5</b><br>
+          • برچسب تفکیکی <b>Public</b> (عمومی قابل سرچ در اپ) و <b>Private / Special</b> (اختصاصی)<br>
+          • از این به بعد همه اسکن‌ها کاملاً <b>آفلاین</b> و بدون نیاز به فیلترشکن انجام می‌شوند.
+        </div>
+      </section>
+
+      <!-- Slide 3 -->
+      <section class="slide" data-title="تست طلایی ۱۰ ثانیه‌ای (گزینه ۰)">
+        <div class="head-row">
+          <h2>تست هوشمند ۴ پروتکل (گزینه ۰)</h2>
+          <span class="pill pill-warn">VPN خاموش</span>
+        </div>
+        <p>قبل از اسکن هزاران سرور، فیلترشکن را <b>کاملاً خاموش</b> کنید و گزینه <b>0</b> را بزنید. در ۱۰ ثانیه وضعیت واقعی هر ۴ پروتکل روی اینترنت شما مشخص می‌شود:</p>
+        <div class="grid">
+          <div class="box" style="text-align:center"><div class="box-title"><span class="ltr">OpenVPN TCP</span></div><span class="err ltr">DPI_EOF / OK</span></div>
+          <div class="box" style="text-align:center"><div class="box-title"><span class="ltr">OpenVPN UDP</span></div><span class="err ltr">DROP / OK</span></div>
+          <div class="box" style="text-align:center"><div class="box-title"><span class="ltr">IKEv2 (500)</span></div><span class="ok ltr">IKEv2_OK</span></div>
+          <div class="box" style="text-align:center"><div class="box-title"><span class="ltr">TLS 443</span></div><span class="ok ltr">TLS_OK</span></div>
+        </div>
+        <p style="margin-top:12px">خروجی این تست به‌صورت خودکار در فایل <code>protocol_diagnostic.txt</code> ذخیره می‌شود.</p>
+      </section>
+
+      <!-- Slide 4 -->
+      <section class="slide" data-title="تست عمیق Stage 3 و نمره‌دهی A+">
+        <h2>اسکن ۳ مرحله‌ای و تشخیص دقیق DPI</h2>
+        <p>در گزینه‌های <b>1 تا 5</b>، پس از اسکن سریع ۱۰۰ تردی، ۱۰ سرور برتر وارد تست پایداری ۱۰ ثانیه‌ای (<b>Stage 3</b>) می‌شوند و نمره واقعی <b>A+ / A / B / FAIL</b> می‌گیرند:</p>
+        <div class="grid">
+          <div class="box">
+            <div class="box-title ok">نشانه‌های سرور عالی (A+ / A)</div>
+            • <code>LossPct = 0%</code> و <code>JitterMs &lt; 20</code><br>
+            • <code>UDP4500_OK</code> (در IKEv2) یا <code>TLS+QUIC_OK</code><br>
+            • <code>MTU_OK</code> (عبور سالم بسته‌های بزرگ ۱۳۶۰ بایتی)
+          </div>
+          <div class="box">
+            <div class="box-title err">نشانه‌های بلاک / DPI (FAIL)</div>
+            • <code>LOCAL_DPI_KILL</code> (قطعی زیر ۶۵٪ پینگ توسط DPI ایران)<br>
+            • <code>UDP4500_DROP</code> (بسته بودن تونل داده IKEv2)<br>
+            • <code>NO_QUIC</code> (دراپ شدن UDP 443 در NordWhisper)
+          </div>
+        </div>
+      </section>
+
+      <!-- Slide 5 -->
+      <section class="slide" data-title="تفکیک سرورهای عمومی و اختصاصی">
+        <h2>خروجی تفکیک‌شده در <code>clean_nord_ips.txt</code></h2>
+        <p>پس از هر اسکن، نتایج کامل همراه با راهنمای نرم‌افزار پیشنهادی در <code>clean_nord_ips.txt</code> (و <code>.csv</code>) ذخیره می‌شوند:</p>
+        <div class="grid">
+          <div class="box">
+            <div class="box-title" style="color:#93c5fd">۱. سرورهای عمومی (Public)</div>
+            نام <code>AppSearchName</code> (مثل <code>Denmark #194</code>) قابل سرچ در اپ نورد است؛ با گزینه <b>12</b> نیز می‌توانید تست خودکار ۳۰+۳۰ ثانیه‌ای در اپ نورد بگیرید و با <b>V</b> گزارش را سریع باز کنید.
+          </div>
+          <div class="box">
+            <div class="box-title warn">۲. سرورهای اختصاصی و دانلود <code>.ovpn</code> (گزینه ۷)</div>
+            گزینه <b>7</b> همه سرورها (یا فقط <b>A+ / A</b>) را موازی در دو پوشه جداگانه <code>Public</code> و <code>Private</code> با نام‌گذاری نمره‌دار و کاملاً سازگار با <b>OpenVPN Connect v3</b> دانلود می‌کند.
+          </div>
+        </div>
+      </section>
+
+      <!-- Slide 6 -->
+      <section class="slide" data-title="ساخت یک‌کلیک IKEv2 در ویندوز ۱۱">
+        <h2>ساخت خودکار IKEv2 و تست واقعی IP (گزینه ۱ و ۹)</h2>
+        <p>بعد از اسکن IKEv2 (گزینه <b>1</b>) یا مستقیم از گزینه <b>9</b>، کانکشن رسمی IKEv2 ویندوز ۱۱ ساخته می‌شود:</p>
+        <ol>
+          <li>شماره سرور برتر را از لیست انتخاب کنید.</li>
+          <li><b>Service Username</b> و <b>Service Password</b> اکانت نورد را وارد کنید <i>(از پنل <code>my.nordaccount.com &gt; Manual Setup</code>، نه ایمیل!)</i>.</li>
+          <li>گواهی رسمی <code>nord_root.der</code> خودکار در ویندوز نصب و کانکشن ساخته می‌شود.</li>
+          <li>در پایان با زدن <b>Y</b>، مستقیم وصل شده و با <code>api.ipify.org</code> تایید واقعی <span class="ok ltr">REAL_IP_OK</span> می‌گیرد.</li>
+        </ol>
+      </section>
+
+      <!-- Slide 7 -->
+      <section class="slide" data-title="زنجیره SOCKS5 (راه‌حل ۱۰۰٪ ضد-DPI)">
+        <h2>ساخت لینک SOCKS5 برای Happ / FoxyProxy (گزینه ۸)</h2>
+        <p>اگر روی اینترنت شما همه پروتکل‌های مستقیم نورد زیر DPI مسدود بودند، گزینه <b>8</b> مطمئن‌ترین راه است:</p>
+        <div class="box">
+          ۱. کشور دلخواه (هلند، سوئد یا آمریکا) و خلوت‌ترین سرور SOCKS5 را انتخاب می‌کنید.<br>
+          ۲. لینک آماده <code>socks://...</code> خودکار در کلیپ‌بورد کپی و در <code>nord_socks5_link.txt</code> ذخیره می‌شود.<br>
+          ۳. با روشن نگه داشتن <b>Happ</b> و وارد کردن سرور در <b>FoxyProxy</b> مرورگر (یا Proxy Chain در <b>v2rayN</b>)، بدون قطعی با آی‌پی تمیز NordVPN کار می‌کنید.
+        </div>
+      </section>
+
+      <!-- Slide 8 -->
+      <section class="slide" data-title="ذخیره امن رمز، ضد-شنود DNS و ریست">
+        <h2>امنیت (گزینه ۱۰)، ضد-شنود DNS (گزینه ۱۱) و ریست (R)</h2>
+        <div class="grid">
+          <div class="box">
+            <div class="box-title ok">گزینه ۱۰ — ذخیره رمزنگاری‌شده</div>
+            یوزر و پسورد سرویس نورد را با رمزنگاری بومی ویندوز (<code>DPAPI</code>) در <code>nord_creds.enc</code> ذخیره می‌کند تا هر بار تایپ نکنید.
+          </div>
+          <div class="box">
+            <div class="box-title" style="color:#93c5fd">گزینه ۱۱ — مدیریت DNS / DoH</div>
+            مسمومیت <code>10.10.34.x</code> را چک می‌کند و با یک کلیک DoH ویندوز ۱۱ (<code>9.9.9.9</code> و <code>1.1.1.1</code>) را فعال یا به DHCP برمی‌گرداند.
+          </div>
+          <div class="box">
+            <div class="box-title err">گزینه R — ریست کارخانه‌ای</div>
+            با تایپ <code>YES</code> تمام خروجی‌ها و اطلاعات ذخیره‌شده پاک می‌شوند و فقط فایل‌های خام اسکریپت باقی می‌مانند.
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <nav class="nav">
+      <button id="prevBtn" class="nav-btn" type="button">→ اسلاید قبلی</button>
+      <div id="dots" class="dots"></div>
+      <button id="nextBtn" class="nav-btn primary" type="button">اسلاید بعدی ←</button>
+    </nav>
+  </main>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const dotsWrap = document.getElementById('dots');
+    const stepBadge = document.getElementById('stepBadge');
+    const stepCounter = document.getElementById('stepCounter');
+    const headerTitle = document.getElementById('headerTitle');
+    const progressBar = document.getElementById('progressBar');
+    const faDigits = ['۰','۱','۲','۳','۴','۵','۶','۷','۸','۹'];
+    const toFa = n => String(n).replace(/\d/g, d => faDigits[d]);
+
+    let idx = 0;
+    slides.forEach((_, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dot';
+      b.title = `اسلاید ${toFa(i + 1)}`;
+      b.addEventListener('click', () => go(i));
+      dotsWrap.appendChild(b);
+    });
+
+    function go(n) {
+      idx = Math.max(0, Math.min(slides.length - 1, n));
+      slides.forEach((s, i) => s.classList.toggle('active', i === idx));
+      Array.from(dotsWrap.children).forEach((d, i) => d.classList.toggle('active', i === idx));
+      stepBadge.textContent = toFa(idx + 1);
+      stepCounter.textContent = `اسلاید ${toFa(idx + 1)} از ${toFa(slides.length)}`;
+      headerTitle.textContent = slides[idx].dataset.title;
+      progressBar.style.width = `${((idx + 1) / slides.length) * 100}%`;
+      prevBtn.disabled = idx === 0;
+      nextBtn.disabled = idx === slides.length - 1;
+    }
+
+    prevBtn.addEventListener('click', () => go(idx - 1));
+    nextBtn.addEventListener('click', () => go(idx + 1));
+    document.addEventListener('keydown', e => {
+      if (e.key === 'ArrowLeft') go(idx + 1);
+      if (e.key === 'ArrowRight') go(idx - 1);
+    });
+    go(0);
+  </script>
+</body>
+</html>
