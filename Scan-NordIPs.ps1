@@ -1363,11 +1363,31 @@ function Start-NordAppAutoTest {
     $actualMax = $testSet.Count
     Write-Host "  Selected $actualMax diverse /24 servers (Golden: $($goldenList.Count) | Reliability History active)." -ForegroundColor Gray
 
-    # Ensure NordVPN app is open (wait 9s on cold launch so app/service finishes initializing before CLI commands)
-    if (-not (Get-Process -Name "NordVPN" -ErrorAction SilentlyContinue)) {
-        Write-Host "Launching NordVPN app (waiting 9s for initialization)..." -ForegroundColor Gray
-        Start-Process -FilePath $nordExe
-        Start-Sleep -Seconds 9
+    # Ensure NordVPN app is open and dynamically wait until its UI window is actually ready (up to 35s)
+    $nordProc = Get-Process -Name "NordVPN" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    if (-not $nordProc) {
+        if (-not (Get-Process -Name "NordVPN" -ErrorAction SilentlyContinue)) {
+            Write-Host "Launching NordVPN app..." -ForegroundColor Gray
+            Start-Process -FilePath $nordExe
+        }
+        $ready = $false
+        for ($w = 1; $w -le 35; $w++) {
+            Start-Sleep -Seconds 1
+            Write-Host -NoNewline ("`r  Waiting for NordVPN app to finish loading... ({0,2}s)   " -f $w)
+            $pNow = Get-Process -Name "NordVPN" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+            if ($pNow -and $pNow.Responding) {
+                $ready = $true
+                break
+            }
+        }
+        Write-Host ""
+        if ($ready) {
+            Write-Host "  NordVPN app is ready! Settling 3s before connecting..." -ForegroundColor Green
+            Start-Sleep -Seconds 3
+        } else {
+            Write-Host "  NordVPN app running in background (tray). Proceeding..." -ForegroundColor Yellow
+            Start-Sleep -Seconds 2
+        }
     }
 
     # Get baseline ISP IP before connecting (multi-endpoint fallback)
