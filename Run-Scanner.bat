@@ -1,12 +1,12 @@
 @echo off
 chcp 65001 >nul
 for /f %%A in ('echo prompt $E ^| cmd') do set "ESC=%%A"
-title NordVPN Clean IP Scanner V3.6 (Reliability History + Smart Recommendation + 50 Subnets)
+title NordVPN Clean IP Scanner V3.7 (Zero-Loss History + 60s DL/UL Stability + Smart Pick)
 
 :menu
 cls
 echo %ESC%[96m=====================================================================%ESC%[0m
-echo %ESC%[96m  NordVPN Clean IP Scanner V3.6  ^|  Zero-Loss History + Smart Pick%ESC%[0m
+echo %ESC%[96m  NordVPN Clean IP Scanner V3.7  ^|  Zero-Loss History + 60s Stability%ESC%[0m
 echo %ESC%[96m=====================================================================%ESC%[0m
 
 if not exist "%~dp0nord_servers.json" (
@@ -41,7 +41,7 @@ echo   %ESC%[93m8^)%ESC%[0m  Happ / Xray + NordVPN SOCKS5 Chain Link ^(100%% DPI
 echo   %ESC%[93m9^)%ESC%[0m  Setup Native Windows 11 IKEv2 Connection ^(1-Click^)
 echo  %ESC%[93m10^)%ESC%[0m  Save / Update NordVPN Service Credentials ^(Encrypted^)
 echo  %ESC%[93m11^)%ESC%[0m  Windows 11 Anti-Hijack DNS / DoH Manager
-echo  %ESC%[93m12^)%ESC%[0m  Auto-Test NordVPN App on Top Verified Servers
+echo  %ESC%[93m12^)%ESC%[0m  Auto-Test NordVPN App      ^(Fast IP+Speed OR Deep 60s DL+UL^)
 
 echo.
 echo %ESC%[90m  [ REPORTS ^& SYSTEM ]%ESC%[0m

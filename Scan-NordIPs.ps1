@@ -23,6 +23,7 @@ param(
     [switch]$ManageDns,
     [switch]$AutoTestNordApp,
     [switch]$AutoConnect,
+    [switch]$EnduranceTest,
     [switch]$FactoryReset,
     [ValidateSet("NordWhisper", "Standard", "OpenVpnUdp", "NordLynx", "IKEv2", "Socks5", "All")]
     [string]$Mode = "Standard",
@@ -261,6 +262,95 @@ function Test-TunnelSpeedMbps {
         } catch {} finally { try { $wc.Dispose() } catch {} }
     }
     return -1
+}
+
+function Test-TunnelUploadMbps {
+    param([int]$Bytes = 300000, [int]$TimeoutSec = 6)
+    $rng = New-Object System.Random
+    $payload = New-Object byte[] $Bytes
+    $rng.NextBytes($payload)
+    $urls = @(
+        "https://speed.cloudflare.com/__up",
+        "https://httpbin.org/post"
+    )
+    foreach ($u in $urls) {
+        $wc = New-Object System.Net.WebClient
+        try {
+            $wc.Headers.Add("Content-Type", "application/octet-stream")
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $task = $wc.UploadDataTaskAsync($u, "POST", $payload)
+            if ($task.Wait($TimeoutSec * 1000) -and -not $task.IsFaulted) {
+                $sw.Stop()
+                $sec = [math]::Max(0.1, $sw.Elapsed.TotalSeconds)
+                $mbps = [math]::Round((($Bytes * 8.0) / 1000000.0) / $sec, 2)
+                return $mbps
+            }
+        } catch {} finally { try { $wc.Dispose() } catch {} }
+    }
+    return -1
+}
+
+function Invoke-Endurance60sTest {
+    param(
+        [scriptblock]$AdapterCheck,
+        [int]$Cycles = 4,
+        [int]$IntervalSec = 15
+    )
+    Write-Host "  [Phase 4] Starting 60s Bidirectional Endurance Test ($Cycles cycles x DL 1MB + UL 300KB)..." -ForegroundColor Magenta
+    $dlSamples = @()
+    $ulSamples = @()
+    $swAll = [System.Diagnostics.Stopwatch]::StartNew()
+
+    for ($c = 1; $c -le $Cycles; $c++) {
+        if (-not (& $AdapterCheck)) {
+            $swAll.Stop()
+            return [PSCustomObject]@{ Passed = $false; AvgDl = 0; AvgUl = 0; SurvivedSec = [int]$swAll.Elapsed.TotalSeconds; Reason = "ADAPTER_DROPPED" }
+        }
+
+        $dl = Test-TunnelSpeedMbps -TimeoutSec 7
+        $ul = Test-TunnelUploadMbps -Bytes 300000 -TimeoutSec 7
+        $elapsed = [int]$swAll.Elapsed.TotalSeconds
+
+        if (-not (& $AdapterCheck)) {
+            $swAll.Stop()
+            return [PSCustomObject]@{ Passed = $false; AvgDl = 0; AvgUl = 0; SurvivedSec = $elapsed; Reason = "DROPPED_DURING_TRAFFIC" }
+        }
+
+        $dlTxt = if ($dl -ge 0) { "${dl} Mbps" } else { "FAIL" }
+        $ulTxt = if ($ul -ge 0) { "${ul} Mbps" } else { "FAIL" }
+
+        if ($dl -lt 0 -and $ul -lt 0) {
+            Write-Host ("    [Cycle {0}/{1} @ {2,2}s] DL: {3} | UL: {4}  -> DEAD FLOW!" -f $c, $Cycles, $elapsed, $dlTxt, $ulTxt) -ForegroundColor Red
+            $swAll.Stop()
+            return [PSCustomObject]@{ Passed = $false; AvgDl = 0; AvgUl = 0; SurvivedSec = $elapsed; Reason = "TRAFFIC_FROZEN" }
+        }
+        if ($dl -ge 0 -and $dl -lt 0.6) {
+            Write-Host ("    [Cycle {0}/{1} @ {2,2}s] DL: {3} | UL: {4}  -> SEVERE THROTTLE!" -f $c, $Cycles, $elapsed, $dlTxt, $ulTxt) -ForegroundColor Yellow
+            $swAll.Stop()
+            return [PSCustomObject]@{ Passed = $false; AvgDl = $dl; AvgUl = $ul; SurvivedSec = $elapsed; Reason = "THROTTLED_DL" }
+        }
+
+        if ($dl -ge 0) { $dlSamples += $dl }
+        if ($ul -ge 0) { $ulSamples += $ul }
+        Write-Host ("    [Cycle {0}/{1} @ {2,2}s] DL: {3,-10} | UL: {4,-10}  [ALIVE]" -f $c, $Cycles, $elapsed, $dlTxt, $ulTxt) -ForegroundColor Green
+
+        if ($c -lt $Cycles) {
+            # Wait remainder of the 15s interval while watching adapter every 1s for early drops
+            $targetElapsed = $c * $IntervalSec
+            while ($swAll.Elapsed.TotalSeconds -lt $targetElapsed) {
+                if (-not (& $AdapterCheck)) {
+                    $swAll.Stop()
+                    return [PSCustomObject]@{ Passed = $false; AvgDl = 0; AvgUl = 0; SurvivedSec = [int]$swAll.Elapsed.TotalSeconds; Reason = "DROPPED_IDLE" }
+                }
+                Start-Sleep -Seconds 1
+            }
+        }
+    }
+
+    $swAll.Stop()
+    $avgDl = if ($dlSamples.Count -gt 0) { [math]::Round((($dlSamples | Measure-Object -Average).Average), 2) } else { 0 }
+    $avgUl = if ($ulSamples.Count -gt 0) { [math]::Round((($ulSamples | Measure-Object -Average).Average), 2) } else { 0 }
+    return [PSCustomObject]@{ Passed = $true; AvgDl = $avgDl; AvgUl = $avgUl; SurvivedSec = [int]$swAll.Elapsed.TotalSeconds; Reason = "ROCK_SOLID" }
 }
 
 function Load-ServerHistory {
@@ -677,8 +767,8 @@ function Download-TopOvpnConfigs {
                 $content = $content -replace "(\r?\nauth-user-pass)", "`$1`r`nsetenv CLIENT_CERT 0"
                 if ($content -notmatch "setenv CLIENT_CERT 0") { $content = "setenv CLIENT_CERT 0`r`n" + $content }
             }
-            # Anti-Drop / Anti-MTU-Blackhole patch for Iran ISPs (fixes 'connected with no IP')
-            $antiDropBlock = "tun-mtu 1360`r`nmssfix 1320`r`n"
+            # Anti-Drop / Anti-MTU-Blackhole patch for Iran ISPs (fixes 'connected with no IP' & 60s Mokhaberat drops)
+            $antiDropBlock = "tun-mtu 1360`r`nmssfix 1320`r`nkeepalive 10 30`r`n"
             if ($ovpnProto -eq "udp") { $antiDropBlock += "fast-io`r`n" }
             $content = $content -replace "(\r?\nauth-user-pass)", "`$1`r`n$antiDropBlock"
             Set-Content -Path $dst -Value $content -Encoding UTF8 -NoNewline
@@ -1204,11 +1294,16 @@ function Start-NordAppAutoTest {
     param(
         [array]$Candidates = $null,
         [switch]$NoPrompt,
+        [switch]$Endurance,
         [int]$MaxTest = 10
     )
 
     Write-Host "`n============================================================" -ForegroundColor Cyan
-    Write-Host "  Smart NordVPN Auto-Connect & Real IP Verifier (Zero-Touch)" -ForegroundColor Cyan
+    if ($Endurance) {
+        Write-Host "  Smart NordVPN Auto-Connect [DEEP 60s STABILITY MODE - DL+UL]" -ForegroundColor Magenta
+    } else {
+        Write-Host "  Smart NordVPN Auto-Connect & Real IP Verifier (Fast Mode)" -ForegroundColor Cyan
+    }
     Write-Host "============================================================" -ForegroundColor Cyan
 
     $nordExe = "C:\Program Files\NordVPN\NordVPN.exe"
@@ -1227,17 +1322,19 @@ function Start-NordAppAutoTest {
     }
 
     if (-not $NoPrompt) {
-        Write-Host "`nActions:" -ForegroundColor Yellow
-        Write-Host "  [1] Smart Auto-Test diverse /24 servers & lock onto FIRST real IP (Recommended, Enter)"
-        Write-Host "  [2] Open NordVPN App only"
-        Write-Host "  [3] Cancel"
-        $act = (Read-Host "`nChoose an action (1-3, Enter = 1)").Trim()
-        if ($act -eq "2") {
+        Write-Host "`nChoose Verification Mode:" -ForegroundColor Yellow
+        Write-Host "  [1] Fast Verify           (Real IP + 2s Speed Check)             [Enter = Default]" -ForegroundColor Green
+        Write-Host "  [2] Deep 60s Stability    (4x Download + Upload -> ROCK_SOLID)   [Best for TCI/Mokhaberat]" -ForegroundColor Magenta
+        Write-Host "  [3] Open NordVPN App only" -ForegroundColor Gray
+        Write-Host "  [4] Cancel" -ForegroundColor DarkGray
+        $act = (Read-Host "`nChoose an action (1-4, Enter = 1)").Trim()
+        if ($act -eq "2") { $Endurance = $true }
+        elseif ($act -eq "3") {
             Start-Process -FilePath $nordExe
             Write-Host "NordVPN app launched!" -ForegroundColor Green
-            return
+            return $false
         }
-        if ($act -eq "3") { return }
+        elseif ($act -eq "4") { return $false }
     }
 
     # Detect current ISP before connecting so Golden Servers & History are scoped per-ISP (Shatel, Irancell, etc.)
@@ -1373,21 +1470,42 @@ function Start-NordAppAutoTest {
         Write-Host ""
 
         if ($gotRealIp) {
-            # --- PHASE 3: Quick 2-second real tunnel speed test (detect severe ISP throttling < 0.8 Mbps) ---
-            Write-Host "  [Phase 3] Real IP OK ($newIp)! Running 2s speed check..." -ForegroundColor Cyan
-            $speedMbps = Test-TunnelSpeedMbps -TimeoutSec 6
-            $speedText = if ($speedMbps -ge 0) { "$speedMbps Mbps" } else { "N/A (endpoint unreachable)" }
+            $speedMbps = -1
+            $speedText = ""
+            $stabilityTag = "VERIFIED"
 
-            if ($speedMbps -ge 0 -and $speedMbps -lt 0.8 -and $idx -lt $actualMax) {
-                Write-Host "  [THROTTLED] '$sName' got IP $newIp, but speed is only $speedMbps Mbps (< 0.8 Mbps). Trying next server..." -ForegroundColor Yellow
-                & $nordExe -d | Out-Null
-                continue
+            if ($Endurance) {
+                # --- PHASE 4: Deep 60s Bidirectional (Download + Upload) Endurance Test ---
+                $endRes = Invoke-Endurance60sTest -AdapterCheck $testNordAdapterUp -Cycles 4 -IntervalSec 15
+                if (-not $endRes.Passed) {
+                    Write-Host "  [UNSTABLE - $($endRes.Reason) @ $($endRes.SurvivedSec)s] '$sName' dropped under 60s traffic! Recording decay & trying next..." -ForegroundColor Yellow
+                    $sessionBadSubs[$sub24] = $true
+                    [void](Update-ServerHistoryRecord -HistMap $histMap -IspTag $ispTag -ModeTag $Mode -ServerObj $srv -IsHealthyNow $false)
+                    Save-ServerHistory -Map $histMap
+                    & $nordExe -d | Out-Null
+                    continue
+                }
+                $speedMbps = $endRes.AvgDl
+                $speedText = "DL: $($endRes.AvgDl) Mbps | UL: $($endRes.AvgUl) Mbps (60s ROCK_SOLID)"
+                $stabilityTag = "ROCK_SOLID (60s DL+UL Passed)"
+            } else {
+                # --- PHASE 3: Quick 2-second real tunnel speed test (detect severe ISP throttling < 0.8 Mbps) ---
+                Write-Host "  [Phase 3] Real IP OK ($newIp)! Running 2s speed check..." -ForegroundColor Cyan
+                $speedMbps = Test-TunnelSpeedMbps -TimeoutSec 6
+                $speedText = if ($speedMbps -ge 0) { "$speedMbps Mbps" } else { "N/A (endpoint unreachable)" }
+
+                if ($speedMbps -ge 0 -and $speedMbps -lt 0.8 -and $idx -lt $actualMax) {
+                    Write-Host "  [THROTTLED] '$sName' got IP $newIp, but speed is only $speedMbps Mbps (< 0.8 Mbps). Trying next server..." -ForegroundColor Yellow
+                    & $nordExe -d | Out-Null
+                    continue
+                }
             }
 
-            Write-Host "  [VERIFIED WINNER!] '$sName' CONNECTED & STABLE | IP: $newIp | Speed: $speedText" -ForegroundColor Green
+            Write-Host "  [VERIFIED WINNER - $stabilityTag!] '$sName' | IP: $newIp | $speedText" -ForegroundColor Green
             $winObj = [PSCustomObject]@{
                 VerifiedAt    = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
                 Isp           = $ispTag
+                Stability     = $stabilityTag
                 AppSearchName = $sName
                 Hostname      = $srv.Hostname
                 ServerIP      = $srv.IP
@@ -1401,6 +1519,7 @@ function Start-NordAppAutoTest {
                 "=== TOP VERIFIED NORDVPN SERVER ==="
                 "Verified At    : $($winObj.VerifiedAt)"
                 "Network / ISP  : $($winObj.Isp)"
+                "Stability      : $($winObj.Stability)"
                 "App Search Name: $($winObj.AppSearchName)"
                 "Hostname       : $($winObj.Hostname)"
                 "Server IP      : $($winObj.ServerIP)"
@@ -1410,9 +1529,12 @@ function Start-NordAppAutoTest {
                 "Scan Latency   : $($winObj.AvgMs) ms"
             ) | Set-Content -Path $BestFile -Encoding UTF8
 
-            # Save to Golden Servers & Reliability History for instant reconnect + top ranking on this ISP!
+            # Save to Golden Servers & Reliability History (ROCK_SOLID gets double credit!)
             Save-GoldenServer -IspTag $ispTag -AppSearchName $sName -Hostname $srv.Hostname -IP $srv.IP -Country $srv.Country -Mode $Mode -SpeedMbps $(if($speedMbps -gt 0){$speedMbps}else{0})
             [void](Update-ServerHistoryRecord -HistMap $histMap -IspTag $ispTag -ModeTag $Mode -ServerObj $srv -IsHealthyNow $true -VerifiedRealIp $true)
+            if ($Endurance) {
+                [void](Update-ServerHistoryRecord -HistMap $histMap -IspTag $ispTag -ModeTag $Mode -ServerObj $srv -IsHealthyNow $true -VerifiedRealIp $true)
+            }
             Save-ServerHistory -Map $histMap
 
             Write-Host "  Saved to Golden Servers ($ispTag) & $BestFile" -ForegroundColor Cyan
@@ -1446,7 +1568,7 @@ if ($ProtocolDiagnostic) { Run-ProtocolDiagnostic; exit 0 }
 if ($SetupIkev2)         { Setup-WindowsIkev2; exit 0 }
 if ($ManageCreds)        { [void](Save-NordCredentials); exit 0 }
 if ($ManageDns)          { Manage-WindowsDns; exit 0 }
-if ($AutoTestNordApp)    { Start-NordAppAutoTest -NoPrompt; exit 0 }
+if ($AutoTestNordApp)    { Start-NordAppAutoTest; exit 0 }
 if ($FactoryReset)       { Invoke-FactoryReset; exit 0 }
 
 if (-not (Test-Path $DataFile)) {
@@ -1527,7 +1649,7 @@ if ($Port -eq 0) {
 
 $isUdpMode = ($Mode -in @("OpenVpnUdp", "IKEv2", "NordLynx"))
 
-Write-Host "`n=== NordVPN Clean IP Scanner V3.6 (Zero-Loss Reliability History + Smart Recommendation) ===" -ForegroundColor Cyan
+Write-Host "`n=== NordVPN Clean IP Scanner V3.7 (Zero-Loss History + Optional 60s DL/UL Endurance) ===" -ForegroundColor Cyan
 Write-Host "List Updated : $($raw.UpdatedAt)"
 Write-Host "Mode         : $Mode | Country: $(if($Country){$Country}else{'All'}) | Port: $(if($isUdpMode){'UDP'}else{'TCP'}) $Port | Targets: $($targets.Count)$(if($skippedBadCount -gt 0){" (Note: $skippedBadCount IPs in $($badSubnets.Count) recently-failed /24 subnets will be deprioritized)"})"
 
@@ -2566,11 +2688,17 @@ if ($Mode -eq "IKEv2" -and $sorted.Count -gt 0) {
     }
 } elseif (($Mode -in @("NordWhisper", "Standard", "OpenVpnUdp", "NordLynx")) -and $appUsableResults.Count -gt 0) {
     if ($AutoConnect) {
-        Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt
+        Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt -Endurance:$EnduranceTest
     } else {
-        $autoNord = Read-Host "`n>>> Auto-Connect & Verify real IP on top verified servers right now? (Y/N, Enter = Y)"
-        if ($autoNord -eq "" -or $autoNord -match "^[yY]") {
+        Write-Host "`n>>> Auto-Connect & Verify on top servers?" -ForegroundColor Yellow
+        Write-Host "    [1] Fast Verify        (Real IP + 2s Speed Check)            [Enter = Default]" -ForegroundColor Green
+        Write-Host "    [2] Deep 60s Stability (4x Download + Upload -> ROCK_SOLID)  [Best for Mokhaberat/TCI]" -ForegroundColor Magenta
+        Write-Host "    [N] Skip / No" -ForegroundColor Gray
+        $autoNord = (Read-Host "Choose (1, 2, or N, Enter = 1)").Trim()
+        if ($autoNord -eq "" -or $autoNord -eq "1" -or $autoNord -match "^[yY]") {
             Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt
+        } elseif ($autoNord -eq "2") {
+            Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt -Endurance
         }
     }
 }
