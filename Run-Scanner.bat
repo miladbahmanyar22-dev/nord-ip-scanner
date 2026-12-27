@@ -1,49 +1,52 @@
 @echo off
 chcp 65001 >nul
 for /f %%A in ('echo prompt $E ^| cmd') do set "ESC=%%A"
-title NordVPN Clean IP Scanner V3 (CLI)
+title NordVPN Clean IP Scanner V3.4 (Smart Anti-DPI + 50-Subnet Stress Test)
 
 :menu
 cls
-echo %ESC%[96m===============================================================%ESC%[0m
-echo %ESC%[96m  NordVPN Clean IP Scanner V3 (Anti-DPI + IKEv2 + DoH Manager)%ESC%[0m
-echo %ESC%[96m===============================================================%ESC%[0m
+echo %ESC%[96m=====================================================================%ESC%[0m
+echo %ESC%[96m  NordVPN Clean IP Scanner V3.4  ^|  Smart Anti-DPI + /24 Diversity%ESC%[0m
+echo %ESC%[96m=====================================================================%ESC%[0m
 
 if not exist "%~dp0nord_servers.json" (
     echo.
-    echo %ESC%[93m+-------------------------------------------------------------+%ESC%[0m
-    echo %ESC%[93m^| [FIRST RUN] Server list not downloaded yet!                 ^|%ESC%[0m
-    echo %ESC%[93m^| Please press [6] FIRST to download NordVPN servers ^& cert.  ^|%ESC%[0m
-    echo %ESC%[93m^| * If blocked by your ISP, turn ON a VPN briefly for [6],    ^|%ESC%[0m
-    echo %ESC%[93m^|   then turn your VPN OFF before running any scan [0-5].     ^|%ESC%[0m
-    echo %ESC%[93m+-------------------------------------------------------------+%ESC%[0m
-    echo.
+    echo %ESC%[93m+-------------------------------------------------------------------+%ESC%[0m
+    echo %ESC%[93m^| [FIRST RUN] Server list not downloaded yet!                       ^|%ESC%[0m
+    echo %ESC%[93m^| Press [6] FIRST ^(with VPN ON^) to download NordVPN servers ^& cert. ^|%ESC%[0m
+    echo %ESC%[93m+-------------------------------------------------------------------+%ESC%[0m
 ) else (
-    echo %ESC%[92m[OK] Local server list is ready. Turn VPN OFF before scanning [0-5].%ESC%[0m
-    echo.
+    echo %ESC%[92m  [OK] Server list ready. Turn VPN OFF before scanning.%ESC%[0m
 )
 
-echo %ESC%[92mA)  SMART AUTO-FIND ^& CONNECT (1-Click Zero-Touch: Scan + Anti-DPI + Real IP)%ESC%[0m
-echo ---------------------------------------------------------------
-echo 0)  Auto Protocol Diagnostic (10s - Tests ALL 5 Protocols!) [VPN OFF]
-echo 1)  Scan IKEv2 UDP 500       (Real IKE_SA_INIT + UDP 4500)  [VPN OFF]
-echo 2)  Scan NordWhisper 443     (TLS Data + QUIC UDP 443)      [VPN OFF]
-echo 3)  Scan OpenVPN TCP 443     (RTT Anti-DPI Fingerprinting)  [VPN OFF]
-echo 4)  Scan OpenVPN UDP 1194    (Sustained UDP + Anti-DPI)     [VPN OFF]
-echo %ESC%[96mN)  Scan NordLynx UDP 51820  (WireGuard + UDP Path + MTU)   [VPN OFF]%ESC%[0m
-echo 5)  Scan SOCKS5 Proxy 1080                                  [VPN OFF]
-echo ---------------------------------------------------------------
-echo 6)  Update Public + Private NordVPN Server List             [VPN ON]
-echo 7)  Download .ovpn Configs (Auto TCP/UDP + A+/A Filter)
-echo 8)  Generate Happ / Xray + NordVPN SOCKS5 Chain Link
-echo 9)  Setup Native Windows 11 IKEv2 Connection (1-Click!)
-echo 10) Save / Update NordVPN Service Username ^& Password (Encrypted)
-echo 11) Windows 11 Anti-Hijack DNS / DoH Manager (Enable / Revert)
-echo 12) Open NordVPN App ^& Auto-Test Top Servers for Real IP (30s+30s)
-echo ---------------------------------------------------------------
-echo V)  View Last Scan Report (clean_nord_ips.txt / verified_best_server.txt)
-echo R)  Factory Reset (Wipe All Data ^& Reset Folder to Clean State)
-echo Q)  Quit / Exit
+echo.
+echo %ESC%[92m  [ QUICK AUTO - 1-CLICK ZERO-TOUCH ]%ESC%[0m
+echo   %ESC%[92mA^)%ESC%[0m  SMART AUTO-FIND ^& CONNECT  ^(NordWhisper + 50 Subnets + Real IP^)
+
+echo.
+echo %ESC%[96m  [ PROTOCOL SCANNERS - TURN VPN OFF ]%ESC%[0m
+echo   %ESC%[96m0^)%ESC%[0m  Auto Protocol Diagnostic   ^(10s - Tests ALL 5 Protocols!^)
+echo   %ESC%[96m1^)%ESC%[0m  Scan IKEv2 UDP 500         ^(IKE_SA_INIT + UDP 4500 MTU^)
+echo   %ESC%[96m2^)%ESC%[0m  Scan NordWhisper 443       ^(Sustained TLS + QUIC UDP 443^)
+echo   %ESC%[96m3^)%ESC%[0m  Scan OpenVPN TCP 443       ^(RTT Anti-DPI + Double-VPN/Obf^)
+echo   %ESC%[96m4^)%ESC%[0m  Scan OpenVPN UDP 1194      ^(Sustained UDP + Anti-DPI^)
+echo   %ESC%[95mN^)%ESC%[0m  Scan NordLynx UDP 51820    ^(WireGuard + UDP Path + MTU^)
+echo   %ESC%[90m5^)%ESC%[0m  Scan SOCKS5 Proxy 1080
+
+echo.
+echo %ESC%[93m  [ SETUP ^& CONNECTION TOOLS ]%ESC%[0m
+echo   %ESC%[93m6^)%ESC%[0m  Update NordVPN Server List ^(Standard + Double-VPN + Obf^) %ESC%[91m[VPN ON]%ESC%[0m
+echo   %ESC%[93m7^)%ESC%[0m  Download .ovpn Configs     ^(Auto TCP/UDP + A+/A Filter^)
+echo   %ESC%[93m8^)%ESC%[0m  Happ / Xray + NordVPN SOCKS5 Chain Link ^(100%% DPI-Proof^)
+echo   %ESC%[93m9^)%ESC%[0m  Setup Native Windows 11 IKEv2 Connection ^(1-Click^)
+echo  %ESC%[93m10^)%ESC%[0m  Save / Update NordVPN Service Credentials ^(Encrypted^)
+echo  %ESC%[93m11^)%ESC%[0m  Windows 11 Anti-Hijack DNS / DoH Manager
+echo  %ESC%[93m12^)%ESC%[0m  Auto-Test NordVPN App on Top Verified Servers
+
+echo.
+echo %ESC%[90m  [ REPORTS ^& SYSTEM ]%ESC%[0m
+echo   %ESC%[97mV^)%ESC%[0m  View Last Scan Report  ^|  %ESC%[91mR^)%ESC%[0m Factory Reset  ^|  %ESC%[90mQ^)%ESC%[0m Quit
+echo %ESC%[96m=====================================================================%ESC%[0m
 echo.
 set "choice="
 set /p choice="Choose an option (A, N, 0-12, V, R, or Q): "

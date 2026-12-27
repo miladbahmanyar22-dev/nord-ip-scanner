@@ -177,6 +177,39 @@ function Get-VerifiedPublicIp {
     return ""
 }
 
+function Write-LiveProgressBar {
+    param(
+        [int]$Completed,
+        [int]$Total,
+        [System.Diagnostics.Stopwatch]$Stopwatch,
+        [string]$Extra = "",
+        [int]$BarWidth = 26
+    )
+    if ($Total -le 0) { return }
+    $pct    = [math]::Min(100, [int](($Completed / $Total) * 100))
+    $filled = [math]::Min($BarWidth, [int][math]::Round(($Completed / $Total) * $BarWidth))
+    $empty  = $BarWidth - $filled
+    $bar    = ("#" * $filled) + ("-" * $empty)
+    $etaStr = "calc..."
+    if ($Completed -ge 1 -and $Stopwatch -and $Stopwatch.Elapsed.TotalSeconds -ge 0.5) {
+        if ($Completed -ge $Total) {
+            $etaStr = "Done"
+        } else {
+            $rate = $Completed / $Stopwatch.Elapsed.TotalSeconds
+            $remSec = [int][math]::Ceiling(($Total - $Completed) / $rate)
+            if ($remSec -ge 60) {
+                $mins = [int][math]::Floor($remSec / 60)
+                $secs = $remSec % 60
+                $etaStr = "~${mins}m ${secs}s"
+            } else {
+                $etaStr = "~${remSec}s"
+            }
+        }
+    }
+    $extraPart = if ($Extra) { " | $Extra" } else { "" }
+    Write-Host -NoNewline ("`r  [{0}] {1,3}% ({2}/{3}){4} | ETA: {5,-9}   " -f $bar, $pct, $Completed, $Total, $extraPart, $etaStr)
+}
+
 function Save-NordCredentials {
     param([string]$User = "", [string]$PlainPass = "")
     if ($User -eq "") {
@@ -307,7 +340,11 @@ function Update-NordServerList {
             $groupIds = @()
             if ($s.groups) { $groupIds = $s.groups | ForEach-Object { $_.identifier } }
 
-            $accessType = if ($groupIds -contains "legacy_standard") {
+            $accessType = if ($groupIds -contains "legacy_double_vpn") {
+                "Double-VPN"
+            } elseif ($groupIds -contains "legacy_obfuscated_servers") {
+                "Obfuscated"
+            } elseif ($groupIds -contains "legacy_standard") {
                 "Public"
             } elseif ($groupIds -contains "legacy_dedicated_ip") {
                 "Private-Dedicated"
@@ -983,12 +1020,13 @@ function Start-NordAppAutoTest {
         return
     }
 
-    # Build candidate list (Public servers only, since NordVPN app connects by AppSearchName)
+    # Build candidate list (All App-Usable servers: Public Standard + Double-VPN + Obfuscated)
+    $appUsableTypes = @("Public", "Double-VPN", "Obfuscated")
     $list = @()
     if ($Candidates -and $Candidates.Count -gt 0) {
-        $list = @($Candidates | Where-Object { $_.AccessType -eq "Public" -or -not $_.AccessType })
+        $list = @($Candidates | Where-Object { $_.AccessType -in $appUsableTypes -or -not $_.AccessType })
     } elseif (Test-Path $OutCsv) {
-        $list = @(Import-Csv -Path $OutCsv | Where-Object { $_.AccessType -eq "Public" -or -not $_.AccessType })
+        $list = @(Import-Csv -Path $OutCsv | Where-Object { $_.AccessType -in $appUsableTypes -or -not $_.AccessType })
     }
 
     if (-not $NoPrompt) {
@@ -1196,6 +1234,17 @@ if ($vpnAdapters) {
 $raw = Get-Content -Path $DataFile -Raw -Encoding UTF8 | ConvertFrom-Json
 $servers = $raw.Servers
 
+# Auto-upgrade older cached nord_servers.json so Double-VPN & Obfuscated are recognized immediately
+foreach ($srvItem in $servers) {
+    if ($srvItem.AccessType -eq "Private-Special") {
+        if ($srvItem.AppSearchName -match " - " -or $srvItem.Hostname -match "^[a-z]{2}-[a-z]{2}\d+") {
+            $srvItem.AccessType = "Double-VPN"
+        } elseif ($srvItem.AppSearchName -match "Obfuscated") {
+            $srvItem.AccessType = "Obfuscated"
+        }
+    }
+}
+
 if ($Mode -eq "OpenVpnUdp") {
     $udpList = @($servers | Where-Object { $_.Category -eq "OpenVpnUdp" })
     $servers = if ($udpList.Count -gt 0) { $udpList } else { $servers | Where-Object { $_.Category -eq "Standard" } }
@@ -1261,7 +1310,7 @@ Write-Host "List Updated : $($raw.UpdatedAt)"
 Write-Host "Mode         : $Mode | Country: $(if($Country){$Country}else{'All'}) | Port: $(if($isUdpMode){'UDP'}else{'TCP'}) $Port | Targets: $($targets.Count)$(if($skippedBadCount -gt 0){" (Auto-skipped $skippedBadCount IPs in $($badSubnets.Count) bad /24 subnets)"})"
 
 # ---------------- STAGE 1: Fast Parallel Scan with Live Progress ----------------
-Write-Host "`n[Stage 1/2] Fast Reachability Scan ($Threads threads, ${TimeoutMs}ms timeout)..." -ForegroundColor Cyan
+Write-Host "`n[Stage 1/3] Fast Reachability Scan ($Threads threads, ${TimeoutMs}ms timeout)..." -ForegroundColor Cyan
 $pool = [RunspaceFactory]::CreateRunspacePool(1, $Threads)
 $pool.Open()
 
@@ -1332,6 +1381,7 @@ foreach ($t in $targets) {
 $stage1Hits = New-Object System.Collections.Generic.List[object]
 $total = $jobs.Count
 $completed = 0
+$sw1 = [System.Diagnostics.Stopwatch]::StartNew()
 
 while ($completed -lt $total) {
     foreach ($j in $jobs) {
@@ -1346,10 +1396,10 @@ while ($completed -lt $total) {
             }
         }
     }
-    $pct = [math]::Min(100, [int](($completed / $total) * 100))
-    Write-Host -NoNewline ("`r  Progress: [{0,4} / {1}] {2,3}% | Found: {3}   " -f $completed, $total, $pct, $stage1Hits.Count)
+    Write-LiveProgressBar -Completed $completed -Total $total -Stopwatch $sw1 -Extra "Found: $($stage1Hits.Count)"
     if ($completed -lt $total) { Start-Sleep -Milliseconds 150 }
 }
+$sw1.Stop()
 Write-Host ""
 $pool.Close(); $pool.Dispose()
 
@@ -1360,7 +1410,7 @@ if ($stage1Hits.Count -eq 0) {
 }
 
 # ---------------- STAGE 2: Real Protocol Anti-DPI Probe & Stability ----------------
-Write-Host "`n[Stage 2/2] Running Real Protocol Anti-DPI Probe & Stability Test on $($stage1Hits.Count) IPs..." -ForegroundColor Cyan
+Write-Host "`n[Stage 2/3] Running Real Protocol Anti-DPI Probe & Stability Test on $($stage1Hits.Count) IPs..." -ForegroundColor Cyan
 $pool2 = [RunspaceFactory]::CreateRunspacePool(1, [math]::Min(12, $stage1Hits.Count))
 $pool2.Open()
 
@@ -1572,27 +1622,63 @@ foreach ($h in $stage1Hits) {
     $ps = [PowerShell]::Create()
     $ps.RunspacePool = $pool2
     [void]$ps.AddScript($stage2Block).AddArgument($h).AddArgument($TimeoutMs).AddArgument($Mode)
-    $jobs2.Add([PSCustomObject]@{ PS = $ps; Handle = $ps.BeginInvoke() })
+    $jobs2.Add([PSCustomObject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Done = $false })
 }
 
 $verified = New-Object System.Collections.Generic.List[object]
-foreach ($j in $jobs2) {
-    try { $res = $j.PS.EndInvoke($j.Handle); if ($res) { $verified.Add($res[0]) } } finally { $j.PS.Dispose() }
+$total2 = $jobs2.Count
+$completed2 = 0
+$sw2 = [System.Diagnostics.Stopwatch]::StartNew()
+while ($completed2 -lt $total2) {
+    foreach ($j in $jobs2) {
+        if (-not $j.Done -and $j.Handle.IsCompleted) {
+            try {
+                $res = $j.PS.EndInvoke($j.Handle)
+                if ($res) { $verified.Add($res[0]) }
+            } finally {
+                $j.PS.Dispose()
+                $j.Done = $true
+                $completed2++
+            }
+        }
+    }
+    Write-LiveProgressBar -Completed $completed2 -Total $total2 -Stopwatch $sw2 -Extra "Verified: $($verified.Count)"
+    if ($completed2 -lt $total2) { Start-Sleep -Milliseconds 150 }
 }
+$sw2.Stop()
+Write-Host ""
 $pool2.Close(); $pool2.Dispose()
 
 $sorted = $verified | Sort-Object Score, LoadPct, AvgMs
 
-# ---------------- STAGE 3: Smart /24-Diverse Deep Anti-Stateful-DPI Stress Test (Top 15) ----------------
-# Automatically pick up to 15 servers from DIFFERENT /24 subnets (prioritizing Public servers first so NordVPN App works)
-$pubPool = @($sorted | Where-Object { $_.AccessType -eq "Public" -or -not $_.AccessType })
-$privPool = @($sorted | Where-Object { $_.AccessType -and $_.AccessType -ne "Public" })
-$orderedForDiversity = @() + $pubPool + $privPool
-$deepTargets = @(Select-DiverseServers -Servers $orderedForDiversity -Count 15 -MaxPerSubnet 1 -MaxPerCountry 3 -BadSubnets $badSubnets)
+# ---------------- STAGE 3: Smart /24-Diverse Deep Anti-Stateful-DPI Stress Test (Top 50) ----------------
+# Reserve up to 18 slots for App-Usable Specialty servers (Double-VPN & Obfuscated) + remaining slots (up to 50) for Public Standard
+$specPool = @($sorted | Where-Object { $_.AccessType -in @("Double-VPN", "Obfuscated") })
+$pubPool  = @($sorted | Where-Object { $_.AccessType -eq "Public" -or -not $_.AccessType })
+$privPool = @($sorted | Where-Object { $_.AccessType -notin @("Public", "Double-VPN", "Obfuscated") -and $_.AccessType })
+
+$specPicks = @(Select-DiverseServers -Servers $specPool -Count 18 -MaxPerSubnet 1 -MaxPerCountry 4 -BadSubnets $badSubnets)
+$pubQuota  = [math]::Max(32, 50 - $specPicks.Count)
+$pubPicks  = @(Select-DiverseServers -Servers $pubPool  -Count $pubQuota -MaxPerSubnet 1 -MaxPerCountry 4 -BadSubnets $badSubnets)
+
+$deepList = New-Object System.Collections.Generic.List[object]
+$deepSeen = @{}
+foreach ($item in (@() + $specPicks + $pubPicks)) {
+    if ($deepList.Count -ge 50) { break }
+    if (-not $deepSeen.ContainsKey($item.IP)) { $deepSeen[$item.IP] = $true; $deepList.Add($item) }
+}
+if ($deepList.Count -lt 50 -and $privPool.Count -gt 0) {
+    $privPicks = @(Select-DiverseServers -Servers $privPool -Count (50 - $deepList.Count) -MaxPerSubnet 1 -MaxPerCountry 4 -BadSubnets $badSubnets)
+    foreach ($item in $privPicks) {
+        if ($deepList.Count -ge 50) { break }
+        if (-not $deepSeen.ContainsKey($item.IP)) { $deepSeen[$item.IP] = $true; $deepList.Add($item) }
+    }
+}
+$deepTargets = $deepList.ToArray()
 
 if ($deepTargets.Count -gt 0 -and $Mode -ne "Socks5") {
-    Write-Host "`n[Stage 3/3] Smart Deep Anti-DPI Stress Test on $($deepTargets.Count) Diverse /24 Subnets (Sustained Payload, Jitter, MTU, Keep-Alive)..." -ForegroundColor Cyan
-    $pool3 = [RunspaceFactory]::CreateRunspacePool(1, [math]::Min(6, $deepTargets.Count))
+    Write-Host "`n[Stage 3/3] Deep Anti-DPI Stress Test on $($deepTargets.Count) Diverse /24 Subnets (Standard: $($pubPicks.Count) | Double-VPN/Obfuscated: $($specPicks.Count))..." -ForegroundColor Cyan
+    $pool3 = [RunspaceFactory]::CreateRunspacePool(1, [math]::Min(10, $deepTargets.Count))
     $pool3.Open()
 
     $stage3Block = {
@@ -1600,10 +1686,11 @@ if ($deepTargets.Count -gt 0 -and $Mode -ne "Socks5") {
         $ip = $srv.IP
         $rng = New-Object System.Random
 
-        # 1) 8 sustained probes spaced 800ms apart (~6.5s) to detect second-attempt ISP throttling & measure Jitter
+        # 1) 5 fast sustained probes spaced 450ms apart (~2.2s) with Early-Exit if first 2 probes both fail
         $samples = @()
         $okProbes = 0
-        for ($i = 0; $i -lt 8; $i++) {
+        $earlyDead = $false
+        for ($i = 0; $i -lt 5; $i++) {
             $sw = [System.Diagnostics.Stopwatch]::StartNew()
             $ok = $false
             if ($mode -eq "IKEv2" -or $mode -eq "OpenVpnUdp") {
@@ -1633,10 +1720,22 @@ if ($deepTargets.Count -gt 0 -and $Mode -ne "Socks5") {
                 } catch {} finally { $sw.Stop(); try { $tcp.Close() } catch {} }
             }
             if ($ok) { $okProbes++; $samples += [int]$sw.ElapsedMilliseconds }
-            if ($i -lt 7) { Start-Sleep -Milliseconds 800 }
+            if ($i -eq 1 -and $okProbes -eq 0) { $earlyDead = $true; break }
+            if ($i -lt 4) { Start-Sleep -Milliseconds 450 }
         }
 
-        $loss10 = [int](((8 - $okProbes) / 8.0) * 100)
+        if ($earlyDead) {
+            return [PSCustomObject]@{
+                AppSearchName = $srv.AppSearchName; AccessType = $srv.AccessType; IP = $srv.IP; Hostname = $srv.Hostname
+                Country = $srv.Country; City = $srv.City
+                AvgMs = 9999; JitterMs = 999; LossPct = 100; LoadPct = $srv.LoadPct
+                DpiProbe = $srv.DpiProbe; DataChannel = "TIMEOUT"; Mtu1360 = "SKIP"; Grade = "FAIL"
+                Score = $srv.Score + 2500
+                Category = $srv.Category
+            }
+        }
+
+        $loss10 = [int](((5 - $okProbes) / 5.0) * 100)
         $avg10  = if ($samples.Count -gt 0) { [int](($samples | Measure-Object -Average).Average) } else { 9999 }
         $jitter = 999
         if ($samples.Count -ge 2) {
@@ -1874,42 +1973,75 @@ if ($deepTargets.Count -gt 0 -and $Mode -ne "Socks5") {
             else { $mtuStatus = "ICMP_NO" }
         } catch { $mtuStatus = "ICMP_NO" }
 
-        # 4) Final Grade (A+ / A / B / FAIL)
+        # 4) Final Grade (A+ / A / B / FAIL) + Golden 3-Signal Scoring (MTU_OK + Low Load + Clean Channel)
         $isBadChannel = ($dataChannel -in @("UDP4500_DROP","UDP4500_MTU_DROP","OVPN_UDP_DROP","UDP_BLOCKED","SILENT_DROP","DPI_CUT","TIMEOUT")) -or ($dataChannel -like "LOCAL_DPI_KILL*")
         $isTopChannel = ($dataChannel -in @("UDP4500_OK","OVPN_UDP_OK","WG_UDP_PATH_OK","TLS+QUIC_OK","TLS_SUSTAINED_OK","OVPN_REPLY_OK","N/A")) -or ($dataChannel -like "SERVER_REACHED*")
         $grade = "B"
         if ($loss10 -ge 25 -or $isBadChannel -or ($mode -ne "Standard" -and $srv.DpiProbe -in @("DPI_RESET","DPI_DROP","DPI_EOF","UDP_BLOCKED"))) {
             $grade = "FAIL"
-        } elseif ($loss10 -eq 0 -and $jitter -le 25 -and $isTopChannel) {
+        } elseif ($loss10 -eq 0 -and $jitter -le 30 -and $isTopChannel -and ($mtuStatus -eq "MTU_OK" -or $srv.LoadPct -le 15)) {
             $grade = "A+"
-        } elseif ($loss10 -le 13 -and $jitter -le 45 -and -not $isBadChannel) {
+        } elseif ($loss10 -le 20 -and $jitter -le 55 -and -not $isBadChannel) {
             $grade = "A"
         }
 
+        # Verified Stage 3 winners ALWAYS rank above untested Stage 2 servers (fixes score inversion!)
+        $gradeBonus = switch ($grade) {
+            "A+"   { -300 }
+            "A"    { -180 }
+            "B"    { -60 }
+            default { 1500 }
+        }
+        $mtuBonus     = if ($mtuStatus -eq "MTU_OK") { -45 } elseif ($mtuStatus -eq "MTU_LOW") { 80 } else { 0 }
+        $lowLoadBonus = if ($srv.LoadPct -le 15) { -25 } else { 0 }
         $channelBonus = if ($dataChannel -in @("TLS+QUIC_OK","UDP4500_OK","OVPN_UDP_OK","WG_UDP_PATH_OK","OVPN_REPLY_OK")) { -40 } elseif ($dataChannel -in @("TLS_SUSTAINED_OK","WG_STEALTH_OK")) { -20 } else { 0 }
+        $finalScore   = [math]::Max(1, ($srv.Score + ($loss10 * 10) + [int]($jitter * 1.5) + $gradeBonus + $mtuBonus + $lowLoadBonus + $channelBonus))
 
         [PSCustomObject]@{
             AppSearchName = $srv.AppSearchName; AccessType = $srv.AccessType; IP = $srv.IP; Hostname = $srv.Hostname
             Country = $srv.Country; City = $srv.City
             AvgMs = $avg10; JitterMs = $jitter; LossPct = $loss10; LoadPct = $srv.LoadPct
             DpiProbe = $srv.DpiProbe; DataChannel = $dataChannel; Mtu1360 = $mtuStatus; Grade = $grade
-            Score = $srv.Score + ($loss10 * 12) + ($jitter * 2) + $channelBonus + $(if($grade -eq "FAIL"){1200}else{0})
+            Score = $finalScore
             Category = $srv.Category
         }
     }
 
-    $jobs3 = @()
+    $jobs3 = New-Object System.Collections.Generic.List[object]
     foreach ($dt in $deepTargets) {
         $ps3 = [PowerShell]::Create()
         $ps3.RunspacePool = $pool3
         [void]$ps3.AddScript($stage3Block).AddArgument($dt).AddArgument($Mode).AddArgument($Port).AddArgument($TimeoutMs)
-        $jobs3 += [PSCustomObject]@{ PS = $ps3; Handle = $ps3.BeginInvoke() }
+        $jobs3.Add([PSCustomObject]@{ PS = $ps3; Handle = $ps3.BeginInvoke(); Done = $false })
     }
-    $deepResults = @()
-    foreach ($j3 in $jobs3) {
-        try { $r3 = $j3.PS.EndInvoke($j3.Handle); if ($r3) { $deepResults += $r3[0] } } finally { $j3.PS.Dispose() }
+    $deepResults = New-Object System.Collections.Generic.List[object]
+    $total3 = $jobs3.Count
+    $completed3 = 0
+    $good3 = 0
+    $sw3 = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($completed3 -lt $total3) {
+        foreach ($j3 in $jobs3) {
+            if (-not $j3.Done -and $j3.Handle.IsCompleted) {
+                try {
+                    $r3 = $j3.PS.EndInvoke($j3.Handle)
+                    if ($r3) {
+                        $deepResults.Add($r3[0])
+                        if ($r3[0].Grade -in @("A+","A")) { $good3++ }
+                    }
+                } finally {
+                    $j3.PS.Dispose()
+                    $j3.Done = $true
+                    $completed3++
+                }
+            }
+        }
+        Write-LiveProgressBar -Completed $completed3 -Total $total3 -Stopwatch $sw3 -Extra "A+/A: $good3"
+        if ($completed3 -lt $total3) { Start-Sleep -Milliseconds 150 }
     }
+    $sw3.Stop()
+    Write-Host ""
     $pool3.Close(); $pool3.Dispose()
+    $deepResults = $deepResults.ToArray()
 
     # Automatically blacklist /24 subnets that clearly failed DPI/Silent-Drop in Stage 3
     $autoBlacklisted = 0
@@ -1921,8 +2053,35 @@ if ($deepTargets.Count -gt 0 -and $Mode -ne "Socks5") {
     }
 
     $deepSorted = @($deepResults | Sort-Object Score, LoadPct, AvgMs)
-    Write-Host "`n=== Stage 3 Smart Anti-DPI Report ($($deepSorted.Count) Diverse /24 Subnets) ===" -ForegroundColor Magenta
-    $deepSorted | Format-Table Grade, AppSearchName, IP, Country, AvgMs, JitterMs, LossPct, DataChannel, Mtu1360 -AutoSize
+    $deepGood   = @($deepSorted | Where-Object { $_.Grade -in @("A+", "A", "B") })
+    $deepFail   = @($deepSorted | Where-Object { $_.Grade -eq "FAIL" })
+
+    Write-Host "`n================================================================================================" -ForegroundColor Magenta
+    Write-Host ("  STAGE 3 VERIFIED SERVERS ({0} Tested | A+: {1} | A: {2} | B: {3} | FAIL: {4})" -f `
+        $deepSorted.Count,
+        (@($deepSorted | Where-Object { $_.Grade -eq "A+" }).Count),
+        (@($deepSorted | Where-Object { $_.Grade -eq "A"  }).Count),
+        (@($deepSorted | Where-Object { $_.Grade -eq "B"  }).Count),
+        $deepFail.Count) -ForegroundColor Magenta
+    Write-Host "================================================================================================" -ForegroundColor Magenta
+    Write-Host ("  {0,-5} {1,-11} {2,-26} {3,-16} {4,-14} {5,5} {6,4} {7,5} {8,-8} {9}" -f "Grade", "Type", "AppSearchName", "IP", "Country", "Ping", "Jit", "Load", "MTU", "DataChannel") -ForegroundColor DarkGray
+    Write-Host ("  " + ("-" * 96)) -ForegroundColor DarkGray
+
+    foreach ($r in $deepGood) {
+        $rowColor = switch ($r.Grade) {
+            "A+"    { if ($r.AccessType -in @("Double-VPN","Obfuscated")) { "Yellow" } else { "Green" } }
+            "A"     { if ($r.AccessType -in @("Double-VPN","Obfuscated")) { "Magenta" } else { "Cyan" } }
+            default { "Gray" }
+        }
+        $typeTag = if ($r.AccessType -eq "Double-VPN") { "Double-VPN" } elseif ($r.AccessType -eq "Obfuscated") { "Obfuscated" } else { "Standard" }
+        $cShort  = if ($r.Country.Length -gt 14) { $r.Country.Substring(0, 14) } else { $r.Country }
+        $nShort  = if ($r.AppSearchName.Length -gt 26) { $r.AppSearchName.Substring(0, 26) } else { $r.AppSearchName }
+        Write-Host ("  {0,-5} {1,-11} {2,-26} {3,-16} {4,-14} {5,4}ms {6,3}ms {7,4}% {8,-8} {9}" -f `
+            $r.Grade, $typeTag, $nShort, $r.IP, $cShort, $r.AvgMs, $r.JitterMs, $r.LoadPct, $r.Mtu1360, $r.DataChannel) -ForegroundColor $rowColor
+    }
+    if ($deepFail.Count -gt 0) {
+        Write-Host "`n  [FILTERED] $($deepFail.Count) server(s) failed Stage 3 DPI/Stability test and were hidden." -ForegroundColor DarkYellow
+    }
     if ($autoBlacklisted -gt 0) {
         Write-Host "  [AUTO-LEARN] Temporarily blacklisted $autoBlacklisted DPI-blocked /24 subnet(s) for 6h." -ForegroundColor Yellow
     }
@@ -1940,13 +2099,15 @@ if ($deepTargets.Count -gt 0 -and $Mode -ne "Socks5") {
             $_ | Add-Member -NotePropertyName Grade       -NotePropertyValue "-" -Force
             $_
         }
-    } | Sort-Object Score, AvgMs, LoadPct)
+    } | Sort-Object Score, LoadPct, AvgMs)
 }
 
 $sorted | Export-Csv -Path $OutCsv -NoTypeInformation -Encoding UTF8
 
-$pubResults  = @($sorted | Where-Object { $_.AccessType -eq "Public" })
-$privResults = @($sorted | Where-Object { $_.AccessType -ne "Public" })
+$pubResults       = @($sorted | Where-Object { $_.AccessType -eq "Public" -or -not $_.AccessType })
+$specResults      = @($sorted | Where-Object { $_.AccessType -in @("Double-VPN", "Obfuscated") })
+$appUsableResults = @($sorted | Where-Object { $_.AccessType -in @("Public", "Double-VPN", "Obfuscated") -or -not $_.AccessType })
+$privResults      = @($sorted | Where-Object { $_.AccessType -notin @("Public", "Double-VPN", "Obfuscated") -and $_.AccessType })
 
 $usageGuide = switch ($Mode) {
     "IKEv2" {
@@ -1999,54 +2160,67 @@ $usageGuide = switch ($Mode) {
     }
 }
 
-# Save clean human-readable TXT report with Public vs Private separation + Usage Guide
+# Save clean human-readable TXT report separated by Standard / Double-VPN & Obfuscated / Private-Dedicated
 $txtLines = @()
-$txtLines += "NordVPN Clean IP Scanner V3.1 - $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
-$txtLines += "Mode: $Mode | Country: $(if($Country){$Country}else{'All'}) | Total: $($sorted.Count) (Public: $($pubResults.Count) | Private/Special: $($privResults.Count))"
+$txtLines += "NordVPN Clean IP Scanner V3.4 - $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+$txtLines += "Mode: $Mode | Country: $(if($Country){$Country}else{'All'}) | Total: $($sorted.Count) (Standard: $($pubResults.Count) | Double-VPN/Obfuscated: $($specResults.Count) | Private/Dedicated: $($privResults.Count))"
 $txtLines += "=================================================================================================="
 $txtLines += ""
 $txtLines += "=== HOW TO USE / RECOMMENDED SOFTWARE ==="
 $txtLines += $usageGuide
 $txtLines += ""
-$txtLines += "=== [1] PUBLIC SERVERS ($($pubResults.Count)) - Searchable in NordVPN App ==="
-if ($pubResults.Count -gt 0) {
-    $txtLines += ($pubResults | Format-Table Grade, AppSearchName, IP, Hostname, Country, AvgMs, JitterMs, LossPct, DataChannel, Mtu1360, DpiProbe -AutoSize | Out-String).TrimEnd()
+$txtLines += "=== [1] TOP APP-USABLE SERVERS (Standard + Double-VPN + Obfuscated: $($appUsableResults.Count)) ==="
+if ($appUsableResults.Count -gt 0) {
+    $txtLines += ($appUsableResults | Format-Table Grade, AccessType, AppSearchName, IP, Hostname, Country, AvgMs, JitterMs, LoadPct, Mtu1360, DataChannel -AutoSize | Out-String).TrimEnd()
 } else {
     $txtLines += "  (None found)"
 }
 $txtLines += ""
-$txtLines += "=== [2] PRIVATE / SPECIAL SERVERS ($($privResults.Count)) - Use with OpenVPN Connect / IKEv2 / Manual Config ==="
+$txtLines += "=== [2] DOUBLE-VPN & OBFUSCATED SERVERS ($($specResults.Count)) - Low-Load Stealth (NordVPN App) ==="
+if ($specResults.Count -gt 0) {
+    $txtLines += ($specResults | Format-Table Grade, AccessType, AppSearchName, IP, Hostname, Country, AvgMs, JitterMs, LoadPct, Mtu1360, DataChannel -AutoSize | Out-String).TrimEnd()
+} else {
+    $txtLines += "  (None found)"
+}
+$txtLines += ""
+$txtLines += "=== [3] PRIVATE / DEDICATED SERVERS ($($privResults.Count)) - OpenVPN Connect / IKEv2 Only ==="
 if ($privResults.Count -gt 0) {
-    $txtLines += ($privResults | Format-Table Grade, AppSearchName, AccessType, IP, Hostname, Country, AvgMs, JitterMs, LossPct, DataChannel, Mtu1360, DpiProbe -AutoSize | Out-String).TrimEnd()
+    $txtLines += ($privResults | Format-Table Grade, AccessType, AppSearchName, IP, Hostname, Country, AvgMs, JitterMs, LoadPct, Mtu1360, DataChannel -AutoSize | Out-String).TrimEnd()
 } else {
     $txtLines += "  (None found)"
 }
 $txtLines += ""
-$txtLines += "=== Quick Copy List (Type | AppSearchName | Hostname | IP | Ping) ==="
+$txtLines += "=== Quick Copy List (Grade | Type | AppSearchName | Hostname | IP | Ping) ==="
 foreach ($row in $sorted) {
-    $txtLines += "[$($row.AccessType)] $($row.AppSearchName) | $($row.Hostname) | $($row.IP) | $($row.AvgMs)ms"
+    $txtLines += "[$($row.Grade)][$($row.AccessType)] $($row.AppSearchName) | $($row.Hostname) | $($row.IP) | $($row.AvgMs)ms"
 }
 $txtLines | Set-Content -Path $OutTxt -Encoding UTF8
 
-$passCount = ($sorted | Where-Object { $_.DpiProbe -match "PASS|NON_TLS_OPEN" }).Count
-Write-Host "`nDone! Total Found: $($sorted.Count) (Public: $($pubResults.Count) | Private/Special: $($privResults.Count)) | Anti-DPI Pass: $passCount" -ForegroundColor Green
+$topVerifiedCount = (@($appUsableResults | Where-Object { $_.Grade -in @("A+", "A") })).Count
+Write-Host "`n================================================================================================" -ForegroundColor Cyan
+Write-Host ("  SCAN COMPLETE | Total: {0} | Verified A+/A: {1} | Standard: {2} | Double-VPN/Obf: {3} | Private: {4}" -f `
+    $sorted.Count, $topVerifiedCount, $pubResults.Count, $specResults.Count, $privResults.Count) -ForegroundColor Green
+Write-Host "================================================================================================" -ForegroundColor Cyan
 
-Write-Host "`n--- [1] PUBLIC SERVERS (Searchable in NordVPN App) ---" -ForegroundColor Cyan
+if ($specResults.Count -gt 0) {
+    Write-Host "`n--- [SPECIALTY] TOP DOUBLE-VPN & OBFUSCATED SERVERS (Low-Load, App-Usable) ---" -ForegroundColor Magenta
+    $specResults | Select-Object -First 12 | Format-Table Grade, AccessType, AppSearchName, IP, Country, AvgMs, LoadPct, Mtu1360, Score -AutoSize
+}
+
+Write-Host "--- [STANDARD] TOP PUBLIC SERVERS (Searchable in NordVPN App) ---" -ForegroundColor Cyan
 if ($pubResults.Count -gt 0) {
-    $pubResults | Select-Object -First $Top | Format-Table AppSearchName, IP, Country, AvgMs, LossPct, LoadPct, DpiProbe, Score -AutoSize
+    $pubResults | Select-Object -First 15 | Format-Table Grade, AppSearchName, IP, Country, AvgMs, LoadPct, Mtu1360, Score -AutoSize
 } else {
     Write-Host "  (No Public servers found)" -ForegroundColor Gray
 }
 
-Write-Host "--- [2] PRIVATE / SPECIAL SERVERS (Use OpenVPN Connect / Windows IKEv2) ---" -ForegroundColor Yellow
 if ($privResults.Count -gt 0) {
-    $privResults | Select-Object -First $Top | Format-Table AppSearchName, AccessType, IP, Country, AvgMs, LossPct, LoadPct, DpiProbe, Score -AutoSize
-} else {
-    Write-Host "  (No Private/Special servers found)" -ForegroundColor Gray
+    Write-Host "--- [PRIVATE] TOP DEDICATED SERVERS (OpenVPN Connect / Windows IKEv2 Only) ---" -ForegroundColor DarkYellow
+    $privResults | Select-Object -First 8 | Format-Table Grade, AccessType, AppSearchName, IP, Country, AvgMs, LoadPct, Score -AutoSize
 }
 
-Write-Host "--- RECOMMENDED SOFTWARE GUIDE ---" -ForegroundColor Magenta
-foreach ($line in $usageGuide) { Write-Host "  $line" -ForegroundColor White }
+Write-Host "--- RECOMMENDED SOFTWARE GUIDE ---" -ForegroundColor White
+foreach ($line in $usageGuide) { Write-Host "  $line" -ForegroundColor Gray }
 
 Write-Host "`nResults saved to:" -ForegroundColor Cyan
 Write-Host "  TXT: $OutTxt" -ForegroundColor Green
@@ -2057,13 +2231,13 @@ if ($Mode -eq "IKEv2" -and $sorted.Count -gt 0) {
     if ($makeVpn -match "^[yY]") {
         Setup-WindowsIkev2 -Candidates $sorted
     }
-} elseif (($Mode -in @("NordWhisper", "Standard", "OpenVpnUdp", "NordLynx")) -and $pubResults.Count -gt 0) {
+} elseif (($Mode -in @("NordWhisper", "Standard", "OpenVpnUdp", "NordLynx")) -and $appUsableResults.Count -gt 0) {
     if ($AutoConnect) {
-        Start-NordAppAutoTest -Candidates $pubResults -NoPrompt
+        Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt
     } else {
-        $autoNord = Read-Host "`n>>> Auto-Connect & Verify real IP on top diverse servers right now? (Y/N, Enter = Y)"
+        $autoNord = Read-Host "`n>>> Auto-Connect & Verify real IP on top verified servers right now? (Y/N, Enter = Y)"
         if ($autoNord -eq "" -or $autoNord -match "^[yY]") {
-            Start-NordAppAutoTest -Candidates $pubResults -NoPrompt
+            Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt
         }
     }
 }
