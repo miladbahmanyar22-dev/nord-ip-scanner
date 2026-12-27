@@ -1363,11 +1363,11 @@ function Start-NordAppAutoTest {
     $actualMax = $testSet.Count
     Write-Host "  Selected $actualMax diverse /24 servers (Golden: $($goldenList.Count) | Reliability History active)." -ForegroundColor Gray
 
-    # Ensure NordVPN app is open
+    # Ensure NordVPN app is open (wait 9s on cold launch so app/service finishes initializing before CLI commands)
     if (-not (Get-Process -Name "NordVPN" -ErrorAction SilentlyContinue)) {
-        Write-Host "Launching NordVPN app..." -ForegroundColor Gray
+        Write-Host "Launching NordVPN app (waiting 9s for initialization)..." -ForegroundColor Gray
         Start-Process -FilePath $nordExe
-        Start-Sleep -Seconds 4
+        Start-Sleep -Seconds 9
     }
 
     # Get baseline ISP IP before connecting (multi-endpoint fallback)
@@ -1398,21 +1398,24 @@ function Start-NordAppAutoTest {
         $goldTag = if ($srv.Grade -eq "GOLDEN") { "[GOLDEN] " } else { "" }
         Write-Host "`n[$idx / $actualMax] ${goldTag}Testing NordVPN App -> '$sName' ($($srv.IP) | $($srv.Country) | $($srv.AvgMs)ms)..." -ForegroundColor $(if($goldTag){"Yellow"}else{"Cyan"})
 
-        # Ensure disconnected before starting
-        & $nordExe -d | Out-Null
-        for ($d = 0; $d -lt 5; $d++) {
-            if (-not (& $testNordAdapterUp)) { break }
-            Start-Sleep -Seconds 1
+        # Only send -d if adapter is currently UP (avoids async -d cancelling the next -c -n command!)
+        if (& $testNordAdapterUp) {
+            & $nordExe -d | Out-Null
+            for ($d = 0; $d -lt 6; $d++) {
+                if (-not (& $testNordAdapterUp)) { break }
+                Start-Sleep -Seconds 1
+            }
+            Start-Sleep -Seconds 2
         }
 
         # Issue connect command to NordVPN app
         & $nordExe -c -n "$sName" | Out-Null
 
-        # --- PHASE 1: Wait up to 25 seconds for VPN adapter to connect (Status = Up) ---
+        # --- PHASE 1: Wait up to 35 seconds for VPN adapter to connect (Status = Up) ---
         $connected = $false
-        for ($sec = 1; $sec -le 25; $sec++) {
+        for ($sec = 1; $sec -le 35; $sec++) {
             Start-Sleep -Seconds 1
-            Write-Host -NoNewline ("`r  [Phase 1] Waiting to connect... ({0,2}/25s)   " -f $sec)
+            Write-Host -NoNewline ("`r  [Phase 1] Waiting to connect... ({0,2}/35s)   " -f $sec)
             if (& $testNordAdapterUp) {
                 $connected = $true
                 break
@@ -1421,11 +1424,12 @@ function Start-NordAppAutoTest {
         Write-Host ""
 
         if (-not $connected) {
-            Write-Host "  [NOT CONNECTED] '$sName' failed within 25s. Recording soft decay & trying next..." -ForegroundColor Red
+            Write-Host "  [NOT CONNECTED] '$sName' failed within 35s. Recording soft decay & trying next..." -ForegroundColor Red
             $sessionBadSubs[$sub24] = $true
             [void](Update-ServerHistoryRecord -HistMap $histMap -IspTag $ispTag -ModeTag $Mode -ServerObj $srv -IsHealthyNow $false)
             Save-ServerHistory -Map $histMap
             & $nordExe -d | Out-Null
+            Start-Sleep -Seconds 2
             continue
         }
 
