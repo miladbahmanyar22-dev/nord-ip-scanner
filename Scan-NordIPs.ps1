@@ -1379,9 +1379,11 @@ if ($Country -ne "" -and $Country -ne "ALL") {
 }
 
 # Load auto-expiring /24 bad-subnet cache (6h TTL)
+# Note: We keep all targets in Stage 1 so restricted ISPs (like Shatel) never lose their only open subnets;
+# bad /24 subnets are deprioritized in Stage 2/3 & Auto-Test instead of being hard-deleted from Stage 1!
 $badSubnets = Load-BadSubnets -TtlHours 6
 
-# Deduplicate by IP (and deprioritize known-bad /24 subnets automatically)
+# Deduplicate by IP
 $seen = @{}
 $cleanTargets = New-Object System.Collections.Generic.List[object]
 $skippedBadCount = 0
@@ -1389,23 +1391,11 @@ foreach ($s in $servers) {
     if (-not $seen.ContainsKey($s.IP)) {
         $seen[$s.IP] = $true
         $sub = Get-Subnet24 -Ip $s.IP
-        if ($badSubnets.ContainsKey($sub)) {
-            $skippedBadCount++
-        } else {
-            $cleanTargets.Add($s)
-        }
+        if ($badSubnets.ContainsKey($sub)) { $skippedBadCount++ }
+        $cleanTargets.Add($s)
     }
 }
-# Fallback gracefully if all targets were blacklisted
-if ($cleanTargets.Count -eq 0 -and $skippedBadCount -gt 0) {
-    $seen = @{}
-    $targets = @(foreach ($s in $servers) {
-        if (-not $seen.ContainsKey($s.IP)) { $seen[$s.IP] = $true; $s }
-    })
-    $skippedBadCount = 0
-} else {
-    $targets = $cleanTargets.ToArray()
-}
+$targets = $cleanTargets.ToArray()
 
 if ($targets.Count -eq 0) {
     Write-Host "No servers matched Mode='$Mode' Country='$Country'." -ForegroundColor Red
@@ -1426,7 +1416,7 @@ $isUdpMode = ($Mode -in @("OpenVpnUdp", "IKEv2", "NordLynx"))
 
 Write-Host "`n=== NordVPN Clean IP Scanner V3.5 (Smart Anti-DPI + Golden Memory + 50 Subnets) ===" -ForegroundColor Cyan
 Write-Host "List Updated : $($raw.UpdatedAt)"
-Write-Host "Mode         : $Mode | Country: $(if($Country){$Country}else{'All'}) | Port: $(if($isUdpMode){'UDP'}else{'TCP'}) $Port | Targets: $($targets.Count)$(if($skippedBadCount -gt 0){" (Auto-skipped $skippedBadCount IPs in $($badSubnets.Count) bad /24 subnets)"})"
+Write-Host "Mode         : $Mode | Country: $(if($Country){$Country}else{'All'}) | Port: $(if($isUdpMode){'UDP'}else{'TCP'}) $Port | Targets: $($targets.Count)$(if($skippedBadCount -gt 0){" (Note: $skippedBadCount IPs in $($badSubnets.Count) recently-failed /24 subnets will be deprioritized)"})"
 
 # Golden Fast-Path for 1-Click AutoConnect (Option A): try previously verified Golden Servers for this ISP first!
 if ($AutoConnect) {
@@ -2200,12 +2190,23 @@ if ($deepTargets.Count -gt 0 -and $Mode -ne "Socks5") {
     Write-Host ("  " + ("-" * 96)) -ForegroundColor DarkGray
 
     foreach ($r in $deepGood) {
-        $rowColor = switch ($r.Grade) {
-            "A+"    { if ($r.AccessType -in @("Double-VPN","Obfuscated")) { "Yellow" } else { "Green" } }
-            "A"     { if ($r.AccessType -in @("Double-VPN","Obfuscated")) { "Magenta" } else { "Cyan" } }
-            default { "Gray" }
+        $isPrivateRow = ($r.AccessType -notin @("Public", "Double-VPN", "Obfuscated") -and $r.AccessType)
+        $rowColor = if ($isPrivateRow) {
+            "DarkYellow"
+        } else {
+            switch ($r.Grade) {
+                "A+"    { if ($r.AccessType -in @("Double-VPN","Obfuscated")) { "Yellow" } else { "Green" } }
+                "A"     { if ($r.AccessType -in @("Double-VPN","Obfuscated")) { "Magenta" } else { "Cyan" } }
+                default { "Gray" }
+            }
         }
-        $typeTag = if ($r.AccessType -eq "Double-VPN") { "Double-VPN" } elseif ($r.AccessType -eq "Obfuscated") { "Obfuscated" } else { "Standard" }
+        $typeTag = switch ($r.AccessType) {
+            "Double-VPN"        { "Double-VPN" }
+            "Obfuscated"        { "Obfuscated" }
+            "Private-Dedicated" { "Private" }
+            "Private-Special"   { "Private" }
+            default             { "Standard" }
+        }
         $cShort  = if ($r.Country.Length -gt 14) { $r.Country.Substring(0, 14) } else { $r.Country }
         $nShort  = if ($r.AppSearchName.Length -gt 26) { $r.AppSearchName.Substring(0, 26) } else { $r.AppSearchName }
         Write-Host ("  {0,-5} {1,-11} {2,-26} {3,-16} {4,-14} {5,4}ms {6,3}ms {7,4}% {8,-8} {9}" -f `
