@@ -10,6 +10,7 @@ clean_nord_ips.txt
 protocol_diagnostic.txt
 verified_best_server.txt
 bad_subnets.json
+golden_servers.json
 nord_root.der
 ovpn_configs/
 zapret_test/

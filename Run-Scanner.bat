@@ -1,12 +1,12 @@
 @echo off
 chcp 65001 >nul
 for /f %%A in ('echo prompt $E ^| cmd') do set "ESC=%%A"
-title NordVPN Clean IP Scanner V3.4 (Smart Anti-DPI + 50-Subnet Stress Test)
+title NordVPN Clean IP Scanner V3.5 (Golden Memory + Speed Check + 50-Subnet Anti-DPI)
 
 :menu
 cls
 echo %ESC%[96m=====================================================================%ESC%[0m
-echo %ESC%[96m  NordVPN Clean IP Scanner V3.4  ^|  Smart Anti-DPI + /24 Diversity%ESC%[0m
+echo %ESC%[96m  NordVPN Clean IP Scanner V3.5  ^|  Smart Anti-DPI + Golden Memory%ESC%[0m
 echo %ESC%[96m=====================================================================%ESC%[0m
 
 if not exist "%~dp0nord_servers.json" (
@@ -21,7 +21,7 @@ if not exist "%~dp0nord_servers.json" (
 
 echo.
 echo %ESC%[92m  [ QUICK AUTO - 1-CLICK ZERO-TOUCH ]%ESC%[0m
-echo   %ESC%[92mA^)%ESC%[0m  SMART AUTO-FIND ^& CONNECT  ^(NordWhisper + 50 Subnets + Real IP^)
+echo   %ESC%[92mA^)%ESC%[0m  SMART AUTO-FIND ^& CONNECT  ^(Golden Fast-Path + 50 Subnets + Speed^)
 
 echo.
 echo %ESC%[96m  [ PROTOCOL SCANNERS - TURN VPN OFF ]%ESC%[0m
@@ -36,7 +36,7 @@ echo   %ESC%[90m5^)%ESC%[0m  Scan SOCKS5 Proxy 1080
 echo.
 echo %ESC%[93m  [ SETUP ^& CONNECTION TOOLS ]%ESC%[0m
 echo   %ESC%[93m6^)%ESC%[0m  Update NordVPN Server List ^(Standard + Double-VPN + Obf^) %ESC%[91m[VPN ON]%ESC%[0m
-echo   %ESC%[93m7^)%ESC%[0m  Download .ovpn Configs     ^(Auto TCP/UDP + A+/A Filter^)
+echo   %ESC%[93m7^)%ESC%[0m  Download .ovpn Configs     ^(Auto TCP/UDP + MTU 1360 Anti-Drop^)
 echo   %ESC%[93m8^)%ESC%[0m  Happ / Xray + NordVPN SOCKS5 Chain Link ^(100%% DPI-Proof^)
 echo   %ESC%[93m9^)%ESC%[0m  Setup Native Windows 11 IKEv2 Connection ^(1-Click^)
 echo  %ESC%[93m10^)%ESC%[0m  Save / Update NordVPN Service Credentials ^(Encrypted^)

@@ -44,6 +44,7 @@ $ChainFile = Join-Path $ScriptDir "xray_nord_socks_outbound.json"
 $CredFile    = Join-Path $ScriptDir "nord_creds.enc"
 $BestFile    = Join-Path $ScriptDir "verified_best_server.txt"
 $BadSubFile  = Join-Path $ScriptDir "bad_subnets.json"
+$GoldenFile  = Join-Path $ScriptDir "golden_servers.json"
 
 function Get-Subnet24 {
     param([string]$Ip)
@@ -177,6 +178,90 @@ function Get-VerifiedPublicIp {
     return ""
 }
 
+function Get-CurrentIspTag {
+    try {
+        $info = Invoke-RestMethod -Uri "http://ip-api.com/json/?fields=isp,org" -TimeoutSec 3 -ErrorAction Stop
+        $rawIsp = if ($info.isp) { $info.isp } elseif ($info.org) { $info.org } else { "" }
+        if ($rawIsp) {
+            $clean = ($rawIsp -replace '[^a-zA-Z0-9\-\s]', '').Trim()
+            if ($clean.Length -gt 28) { $clean = $clean.Substring(0, 28).Trim() }
+            if ($clean) { return $clean }
+        }
+    } catch {}
+    try {
+        $ad = Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq "Up" } | Select-Object -First 1
+        if ($ad) { return "Net-$($ad.Name)" }
+    } catch {}
+    return "DefaultISP"
+}
+
+function Load-GoldenServers {
+    param([string]$IspTag = "")
+    if (-not (Test-Path $GoldenFile)) { return @() }
+    try {
+        $arr = @(Get-Content -Path $GoldenFile -Raw -Encoding UTF8 | ConvertFrom-Json)
+        if ($IspTag -ne "") {
+            return @($arr | Where-Object { $_.Isp -eq $IspTag } | Sort-Object SpeedMbps -Descending)
+        }
+        return $arr
+    } catch { return @() }
+}
+
+function Save-GoldenServer {
+    param(
+        [string]$IspTag,
+        [string]$AppSearchName,
+        [string]$Hostname,
+        [string]$IP,
+        [string]$Country,
+        [string]$Mode,
+        [double]$SpeedMbps = 0
+    )
+    if (-not $IP -or -not $AppSearchName) { return }
+    if (-not $IspTag) { $IspTag = "DefaultISP" }
+    $all = @(Load-GoldenServers)
+    $filtered = @($all | Where-Object { -not ($_.Isp -eq $IspTag -and $_.IP -eq $IP) })
+    $entry = [PSCustomObject]@{
+        Isp           = $IspTag
+        AppSearchName = $AppSearchName
+        Hostname      = $Hostname
+        IP            = $IP
+        Country       = $Country
+        Mode          = $Mode
+        SpeedMbps     = [math]::Round($SpeedMbps, 2)
+        VerifiedAt    = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+        AccessType    = "Public"
+        AvgMs         = 0
+        Grade         = "GOLDEN"
+    }
+    $updated = @($entry) + $filtered | Select-Object -First 30
+    try {
+        $updated | ConvertTo-Json -Depth 4 | Set-Content -Path $GoldenFile -Encoding UTF8
+    } catch {}
+}
+
+function Test-TunnelSpeedMbps {
+    param([int]$TimeoutSec = 6)
+    $urls = @(
+        "https://speed.cloudflare.com/__down?bytes=1000000",
+        "https://proof.ovh.net/files/1Mb.dat"
+    )
+    foreach ($u in $urls) {
+        $wc = New-Object System.Net.WebClient
+        try {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $task = $wc.DownloadDataTaskAsync($u)
+            if ($task.Wait($TimeoutSec * 1000) -and -not $task.IsFaulted -and $task.Result -and $task.Result.Length -ge 50000) {
+                $sw.Stop()
+                $sec = [math]::Max(0.1, $sw.Elapsed.TotalSeconds)
+                $mbps = [math]::Round((($task.Result.Length * 8.0) / 1000000.0) / $sec, 2)
+                return $mbps
+            }
+        } catch {} finally { try { $wc.Dispose() } catch {} }
+    }
+    return -1
+}
+
 function Write-LiveProgressBar {
     param(
         [int]$Completed,
@@ -283,7 +368,7 @@ function Invoke-FactoryReset {
     }
 
     $targetsToDelete = @(
-        $DataFile, $OutCsv, $OutTxt, $DiagTxt, $ChainFile, $CredFile, $BestFile, $BadSubFile,
+        $DataFile, $OutCsv, $OutTxt, $DiagTxt, $ChainFile, $CredFile, $BestFile, $BadSubFile, $GoldenFile,
         (Join-Path $ScriptDir "nord_socks5_link.txt"),
         (Join-Path $ScriptDir "nord_root.der")
     )
@@ -479,11 +564,15 @@ function Download-TopOvpnConfigs {
             $wc.DownloadFile($url, $dst)
             # Clean legacy OpenVPN 2.x options rejected by OpenVPN Connect v3 + suppress external cert popup
             $content = Get-Content -Path $dst -Raw -Encoding UTF8
-            $content = $content -replace "(?m)^\s*(ping-timer-rem|resolv-retry|tun-mtu-extra|persist-key|persist-tun)\b[^\r\n]*\r?\n?", ""
+            $content = $content -replace "(?m)^\s*(ping-timer-rem|resolv-retry|tun-mtu-extra|persist-key|persist-tun|tun-mtu|mssfix)\b[^\r\n]*\r?\n?", ""
             if ($content -notmatch "setenv CLIENT_CERT 0") {
                 $content = $content -replace "(\r?\nauth-user-pass)", "`$1`r`nsetenv CLIENT_CERT 0"
                 if ($content -notmatch "setenv CLIENT_CERT 0") { $content = "setenv CLIENT_CERT 0`r`n" + $content }
             }
+            # Anti-Drop / Anti-MTU-Blackhole patch for Iran ISPs (fixes 'connected with no IP')
+            $antiDropBlock = "tun-mtu 1360`r`nmssfix 1320`r`n"
+            if ($ovpnProto -eq "udp") { $antiDropBlock += "fast-io`r`n" }
+            $content = $content -replace "(\r?\nauth-user-pass)", "`$1`r`n$antiDropBlock"
             Set-Content -Path $dst -Value $content -Encoding UTF8 -NoNewline
             [PSCustomObject]@{ Ok = $true; Folder = $folderTag; Grade = $safeGrade; Host = $hostName; Name = $r.AppSearchName; Path = $dst; Err = "" }
         } catch {
@@ -1043,24 +1132,34 @@ function Start-NordAppAutoTest {
         if ($act -eq "3") { return }
     }
 
+    # Detect current ISP before connecting so Golden Servers are scoped per-ISP (Shatel, Irancell, etc.)
+    $ispTag = Get-CurrentIspTag
+    Write-Host "  Detected Network/ISP: $ispTag" -ForegroundColor Gray
+
+    # Prepend previously verified Golden Servers for this ISP (if not already in $list head)
+    $badSubnets = Load-BadSubnets -TtlHours 6
+    $goldenList = @(Load-GoldenServers -IspTag $ispTag | Where-Object { -not $badSubnets.ContainsKey((Get-Subnet24 -Ip $_.IP)) })
+    if ($goldenList.Count -gt 0) {
+        $list = @() + $goldenList + $list
+    }
+
     if ($list.Count -eq 0) {
-        Write-Host "No Public scanned servers found. Run Option A, 2 (NordWhisper), or 3 (OpenVPN TCP) first!" -ForegroundColor Red
-        return
+        Write-Host "No App-Usable scanned servers found. Run Option A, 2 (NordWhisper), or 3 (OpenVPN TCP) first!" -ForegroundColor Red
+        return $false
     }
 
     # Filter out Stage 3 FAIL servers automatically (fallback to all if none left)
     $nonFail = @($list | Where-Object { $_.Grade -ne "FAIL" })
     if ($nonFail.Count -gt 0) { $list = $nonFail }
 
-    # Load auto-expiring /24 bad-subnet cache and pick maximally diverse /24 candidates
-    $badSubnets = Load-BadSubnets -TtlHours 6
+    # Pick maximally diverse /24 candidates
     $testSet = @(Select-DiverseServers -Servers $list -Count $MaxTest -MaxPerSubnet 1 -MaxPerCountry 3 -BadSubnets $badSubnets)
     if ($testSet.Count -eq 0) {
         # Fallback if every /24 was blacklisted
         $testSet = @(Select-DiverseServers -Servers $list -Count $MaxTest -MaxPerSubnet 1 -MaxPerCountry 3)
     }
     $actualMax = $testSet.Count
-    Write-Host "  Selected $actualMax diverse /24 Public servers (auto-skipping FAIL & $($badSubnets.Count) bad /24 subnet(s))." -ForegroundColor Gray
+    Write-Host "  Selected $actualMax diverse /24 servers (Golden: $($goldenList.Count) | Auto-skipping FAIL & $($badSubnets.Count) bad /24 subnet(s))." -ForegroundColor Gray
 
     # Ensure NordVPN app is open
     if (-not (Get-Process -Name "NordVPN" -ErrorAction SilentlyContinue)) {
@@ -1094,7 +1193,8 @@ function Start-NordAppAutoTest {
             continue
         }
 
-        Write-Host "`n[$idx / $actualMax] Testing NordVPN App -> '$sName' ($($srv.IP) | $($srv.Country) | $($srv.AvgMs)ms)..." -ForegroundColor Cyan
+        $goldTag = if ($srv.Grade -eq "GOLDEN") { "[GOLDEN] " } else { "" }
+        Write-Host "`n[$idx / $actualMax] ${goldTag}Testing NordVPN App -> '$sName' ($($srv.IP) | $($srv.Country) | $($srv.AvgMs)ms)..." -ForegroundColor $(if($goldTag){"Yellow"}else{"Cyan"})
 
         # Ensure disconnected before starting
         & $nordExe -d | Out-Null
@@ -1166,31 +1266,49 @@ function Start-NordAppAutoTest {
         Write-Host ""
 
         if ($gotRealIp) {
-            Write-Host "  [VERIFIED WINNER!] '$sName' CONNECTED & STABLE WITH REAL IP: $newIp" -ForegroundColor Green
+            # --- PHASE 3: Quick 2-second real tunnel speed test (detect severe ISP throttling < 0.8 Mbps) ---
+            Write-Host "  [Phase 3] Real IP OK ($newIp)! Running 2s speed check..." -ForegroundColor Cyan
+            $speedMbps = Test-TunnelSpeedMbps -TimeoutSec 6
+            $speedText = if ($speedMbps -ge 0) { "$speedMbps Mbps" } else { "N/A (endpoint unreachable)" }
+
+            if ($speedMbps -ge 0 -and $speedMbps -lt 0.8 -and $idx -lt $actualMax) {
+                Write-Host "  [THROTTLED] '$sName' got IP $newIp, but speed is only $speedMbps Mbps (< 0.8 Mbps). Trying next server..." -ForegroundColor Yellow
+                & $nordExe -d | Out-Null
+                continue
+            }
+
+            Write-Host "  [VERIFIED WINNER!] '$sName' CONNECTED & STABLE | IP: $newIp | Speed: $speedText" -ForegroundColor Green
             $winObj = [PSCustomObject]@{
                 VerifiedAt    = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+                Isp           = $ispTag
                 AppSearchName = $sName
                 Hostname      = $srv.Hostname
                 ServerIP      = $srv.IP
                 AssignedPubIP = $newIp
                 Country       = $srv.Country
                 AvgMs         = $srv.AvgMs
+                SpeedMbps     = $speedText
             }
 
             @(
                 "=== TOP VERIFIED NORDVPN SERVER ==="
                 "Verified At    : $($winObj.VerifiedAt)"
+                "Network / ISP  : $($winObj.Isp)"
                 "App Search Name: $($winObj.AppSearchName)"
                 "Hostname       : $($winObj.Hostname)"
                 "Server IP      : $($winObj.ServerIP)"
                 "Assigned Pub IP: $($winObj.AssignedPubIP)"
+                "Real Speed     : $($winObj.SpeedMbps)"
                 "Country        : $($winObj.Country)"
                 "Scan Latency   : $($winObj.AvgMs) ms"
             ) | Set-Content -Path $BestFile -Encoding UTF8
 
-            Write-Host "  Saved as Top Verified Server -> $BestFile" -ForegroundColor Cyan
-            Write-Host "  Staying CONNECTED to '$sName' (IP: $newIp). Done!" -ForegroundColor Green
-            return
+            # Save to Golden Servers memory for instant 3-second reconnect next time on this ISP!
+            Save-GoldenServer -IspTag $ispTag -AppSearchName $sName -Hostname $srv.Hostname -IP $srv.IP -Country $srv.Country -Mode $Mode -SpeedMbps $(if($speedMbps -gt 0){$speedMbps}else{0})
+
+            Write-Host "  Saved to Golden Servers ($ispTag) & $BestFile" -ForegroundColor Cyan
+            Write-Host "  Staying CONNECTED to '$sName' (IP: $newIp | $speedText). Done!" -ForegroundColor Green
+            return $true
         } elseif ($droppedEarly) {
             Write-Host "  [DROPPED EARLY] '$sName' disconnected before assigning IP. Auto-blacklisting $sub24..." -ForegroundColor Yellow
             Add-BadSubnet -Map $badSubnets -Ip $srv.IP -Reason "DROPPED_EARLY"
@@ -1202,9 +1320,10 @@ function Start-NordAppAutoTest {
         }
     }
 
-    Write-Host "`nNone of the $actualMax tested diverse /24 servers assigned a working IP." -ForegroundColor Red
+    Write-Host "`nNone of the $actualMax tested diverse /24 servers assigned a working fast IP." -ForegroundColor Red
     Write-Host "  (All failed /24 subnets were auto-blacklisted for 6h — re-running will automatically test fresh subnets!)" -ForegroundColor Yellow
     Write-Host "Tip: Use Option 8 (Happ + SOCKS5 Chain) for 100% DPI-proof NordVPN access." -ForegroundColor Yellow
+    return $false
 }
 
 if ($UpdateList)         { Update-NordServerList; exit 0 }
@@ -1305,9 +1424,22 @@ if ($Port -eq 0) {
 
 $isUdpMode = ($Mode -in @("OpenVpnUdp", "IKEv2", "NordLynx"))
 
-Write-Host "`n=== NordVPN Clean IP Scanner V3.2 (Smart Anti-DPI + Auto /24 Diversity) ===" -ForegroundColor Cyan
+Write-Host "`n=== NordVPN Clean IP Scanner V3.5 (Smart Anti-DPI + Golden Memory + 50 Subnets) ===" -ForegroundColor Cyan
 Write-Host "List Updated : $($raw.UpdatedAt)"
 Write-Host "Mode         : $Mode | Country: $(if($Country){$Country}else{'All'}) | Port: $(if($isUdpMode){'UDP'}else{'TCP'}) $Port | Targets: $($targets.Count)$(if($skippedBadCount -gt 0){" (Auto-skipped $skippedBadCount IPs in $($badSubnets.Count) bad /24 subnets)"})"
+
+# Golden Fast-Path for 1-Click AutoConnect (Option A): try previously verified Golden Servers for this ISP first!
+if ($AutoConnect) {
+    $fastIsp = Get-CurrentIspTag
+    $fastGolden = @(Load-GoldenServers -IspTag $fastIsp | Where-Object { -not $badSubnets.ContainsKey((Get-Subnet24 -Ip $_.IP)) })
+    if ($fastGolden.Count -gt 0) {
+        Write-Host "`n[GOLDEN FAST-PATH] Found $($fastGolden.Count) previously verified Golden Server(s) for '$fastIsp'!" -ForegroundColor Yellow
+        Write-Host "  Trying instant reconnect before running a full scan..." -ForegroundColor Yellow
+        $wonFast = Start-NordAppAutoTest -Candidates $fastGolden -NoPrompt -MaxTest 3
+        if ($wonFast) { exit 0 }
+        Write-Host "`n[GOLDEN FAST-PATH] Saved Golden Servers didn't connect today. Continuing with full smart scan..." -ForegroundColor Cyan
+    }
+}
 
 # ---------------- STAGE 1: Fast Parallel Scan with Live Progress ----------------
 Write-Host "`n[Stage 1/3] Fast Reachability Scan ($Threads threads, ${TimeoutMs}ms timeout)..." -ForegroundColor Cyan
@@ -2203,20 +2335,23 @@ Write-Host ("  SCAN COMPLETE | Total: {0} | Verified A+/A: {1} | Standard: {2} |
 Write-Host "================================================================================================" -ForegroundColor Cyan
 
 if ($specResults.Count -gt 0) {
-    Write-Host "`n--- [SPECIALTY] TOP DOUBLE-VPN & OBFUSCATED SERVERS (Low-Load, App-Usable) ---" -ForegroundColor Magenta
-    $specResults | Select-Object -First 12 | Format-Table Grade, AccessType, AppSearchName, IP, Country, AvgMs, LoadPct, Mtu1360, Score -AutoSize
+    $specUniqueSub = @(Select-DiverseServers -Servers $specResults -Count 12 -MaxPerSubnet 1 -MaxPerCountry 99)
+    Write-Host "`n--- [SPECIALTY] TOP DOUBLE-VPN & OBFUSCATED SERVERS (Unique /24 Subnets, App-Usable) ---" -ForegroundColor Magenta
+    $specUniqueSub | Format-Table Grade, AccessType, AppSearchName, IP, Country, AvgMs, LoadPct, Mtu1360, Score -AutoSize
 }
 
-Write-Host "--- [STANDARD] TOP PUBLIC SERVERS (Searchable in NordVPN App) ---" -ForegroundColor Cyan
+Write-Host "--- [STANDARD] TOP PUBLIC SERVERS (Unique /24 Subnets, Searchable in NordVPN App) ---" -ForegroundColor Cyan
 if ($pubResults.Count -gt 0) {
-    $pubResults | Select-Object -First 15 | Format-Table Grade, AppSearchName, IP, Country, AvgMs, LoadPct, Mtu1360, Score -AutoSize
+    $pubUniqueSub = @(Select-DiverseServers -Servers $pubResults -Count 15 -MaxPerSubnet 1 -MaxPerCountry 99)
+    $pubUniqueSub | Format-Table Grade, AppSearchName, IP, Country, AvgMs, LoadPct, Mtu1360, Score -AutoSize
 } else {
     Write-Host "  (No Public servers found)" -ForegroundColor Gray
 }
 
 if ($privResults.Count -gt 0) {
-    Write-Host "--- [PRIVATE] TOP DEDICATED SERVERS (OpenVPN Connect / Windows IKEv2 Only) ---" -ForegroundColor DarkYellow
-    $privResults | Select-Object -First 8 | Format-Table Grade, AccessType, AppSearchName, IP, Country, AvgMs, LoadPct, Score -AutoSize
+    $privUniqueSub = @(Select-DiverseServers -Servers $privResults -Count 8 -MaxPerSubnet 1 -MaxPerCountry 99)
+    Write-Host "--- [PRIVATE] TOP DEDICATED SERVERS (Unique /24, OpenVPN Connect / IKEv2 Only) ---" -ForegroundColor DarkYellow
+    $privUniqueSub | Format-Table Grade, AccessType, AppSearchName, IP, Country, AvgMs, LoadPct, Score -AutoSize
 }
 
 Write-Host "--- RECOMMENDED SOFTWARE GUIDE ---" -ForegroundColor White
