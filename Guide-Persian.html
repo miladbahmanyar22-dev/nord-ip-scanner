@@ -3,380 +3,931 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>آموزش صفر تا صد NordVPN Clean IP Scanner V3</title>
+  <title>راهنمای جامع و تصویری NordVPN Clean IP Scanner V3.5</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #0f1420;
-      --card: #171e2e;
-      --surface: #111726;
-      --border: #26324d;
-      --text: #eef2ff;
-      --muted: #9aa7c7;
-      --primary: #4682ff;
-      --primary-hover: #3570ec;
-      --success: #34d399;
-      --warning: #fbbf24;
-      --danger: #f87171;
+      --bg: #080d18;
+      --bg-soft: #0e1627;
+      --card: rgba(18, 27, 46, 0.78);
+      --card-solid: #121b2e;
+      --border: rgba(120, 155, 255, 0.16);
+      --border-strong: rgba(120, 155, 255, 0.34);
+      --text: #eef3ff;
+      --muted: #98a8cc;
+      --blue: #4c8dff;
+      --cyan: #22d3ee;
+      --green: #34d399;
+      --yellow: #fbbf24;
+      --purple: #c084fc;
+      --red: #f87171;
+      --term-bg: #0a0e17;
     }
-    * { box-sizing: border-box; }
+
+    * { box-sizing: border-box; scroll-behavior: smooth; }
+
     body {
       margin: 0;
-      min-height: 100vh;
       font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
-      background: radial-gradient(circle at top right, #1b2847 0%, var(--bg) 55%);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 70% 45% at 85% 0%, rgba(76, 141, 255, 0.22), transparent 65%),
+        radial-gradient(ellipse 55% 40% at 10% 15%, rgba(192, 132, 252, 0.14), transparent 60%),
+        radial-gradient(ellipse 60% 40% at 50% 100%, rgba(34, 211, 238, 0.10), transparent 65%);
       color: var(--text);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
+      line-height: 1.85;
+      min-height: 100vh;
     }
-    .shell {
-      width: 100%;
-      max-width: 780px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 24px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Sticky Top Nav */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(14px);
+      background: rgba(8, 13, 24, 0.82);
+      border-bottom: 1px solid var(--border);
     }
-    .topbar {
+    .nav-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 12px 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--border);
+      gap: 16px;
+      flex-wrap: wrap;
     }
     .brand {
       display: flex;
       align-items: center;
       gap: 10px;
+      font-weight: 800;
+      font-size: 16px;
     }
-    .badge {
-      width: 32px;
-      height: 32px;
+    .brand-icon {
+      width: 34px;
+      height: 34px;
       border-radius: 10px;
-      background: linear-gradient(135deg, #4f8cff, #2045c8);
+      background: linear-gradient(135deg, #4c8dff, #22d3ee);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-weight: 800;
-      font-size: 14px;
-      color: #fff;
-      flex-shrink: 0;
+      color: #06101f;
+      font-weight: 900;
+      font-size: 15px;
+      box-shadow: 0 6px 20px rgba(76, 141, 255, 0.35);
     }
-    .title { font-weight: 700; font-size: 16px; }
-    .counter { font-size: 13px; color: var(--muted); white-space: nowrap; }
-    .progress-track {
-      height: 6px;
-      background: var(--surface);
-      border-radius: 999px;
-      overflow: hidden;
-      margin: 14px 0 20px;
-      border: 1px solid var(--border);
+    .nav-links {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
     }
-    .progress-fill {
-      height: 100%;
-      background: linear-gradient(90deg, #4682ff, #60a5fa);
-      width: 12.5%;
-      transition: width 0.3s ease;
-    }
-    #slidesWrap {
-      display: grid;
-      align-items: start;
-    }
-    .slide {
-      grid-area: 1 / 1;
-      visibility: hidden;
-      opacity: 0;
-      pointer-events: none;
-      transform: translateY(6px);
-      transition: opacity 0.25s ease, transform 0.25s ease;
-    }
-    .slide.active {
-      visibility: visible;
-      opacity: 1;
-      pointer-events: auto;
-      transform: translateY(0);
-    }
-    h2 { margin: 0 0 10px; font-size: 20px; font-weight: 800; }
-    p { margin: 0 0 14px; font-size: 14px; line-height: 1.9; color: var(--muted); }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 12px;
-      margin-top: 10px;
-    }
-    .box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
+    .nav-links a {
       font-size: 13px;
-      line-height: 1.8;
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      transition: all 0.2s ease;
     }
-    .box-title { font-weight: 700; margin-bottom: 6px; color: var(--text); }
-    .ltr { direction: ltr; unicode-bidi: embed; display: inline-block; font-family: Consolas, monospace; }
-    code {
-      background: rgba(70, 130, 255, 0.14);
-      color: #93c5fd;
-      padding: 1px 6px;
-      border-radius: 6px;
-      font-family: Consolas, monospace;
-      font-size: 12.5px;
-      direction: ltr;
-      unicode-bidi: embed;
+    .nav-links a:hover {
+      color: var(--text);
+      background: rgba(76, 141, 255, 0.12);
+      border-color: var(--border);
+      text-decoration: none;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 36px 20px 80px;
+    }
+
+    /* Hero */
+    .hero {
+      text-align: center;
+      padding: 36px 20px 44px;
+      position: relative;
     }
     .pill {
-      display: inline-block;
-      padding: 3px 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 16px;
       border-radius: 999px;
-      font-size: 12px;
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      color: var(--green);
+      font-size: 13px;
       font-weight: 700;
+      margin-bottom: 18px;
     }
-    .pill-blue { background: rgba(70, 130, 255, 0.2); color: #93c5fd; }
-    .pill-warn { background: rgba(251, 191, 36, 0.2); color: var(--warning); }
-    .ok { color: var(--success); font-weight: 700; }
-    .err { color: var(--danger); font-weight: 700; }
-    .warn { color: var(--warning); font-weight: 700; }
-    .head-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-    ol { margin: 6px 0 0; padding-right: 20px; font-size: 13.5px; line-height: 2; color: var(--muted); }
-    .nav {
+    .pill .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+    .hero h1 {
+      margin: 0 0 14px;
+      font-size: clamp(28px, 4.5vw, 44px);
+      font-weight: 900;
+      line-height: 1.3;
+      background: linear-gradient(135deg, #ffffff 0%, #93c5fd 55%, #67e8f9 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero p {
+      max-width: 720px;
+      margin: 0 auto 26px;
+      color: var(--muted);
+      font-size: 16px;
+    }
+    .hero-actions {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 22px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 14px;
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+    .btn:hover { transform: translateY(-2px); text-decoration: none; }
+    .btn-primary {
+      background: linear-gradient(135deg, #4c8dff, #2563eb);
+      color: #fff;
+      box-shadow: 0 10px 26px rgba(37, 99, 235, 0.38);
+    }
+    .btn-ghost {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+    }
+
+    /* Section Header */
+    .section {
+      margin-top: 56px;
+    }
+    .sec-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 22px;
+      flex-wrap: wrap;
+    }
+    .sec-head h2 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 800;
+    }
+    .sec-head .sub {
+      color: var(--muted);
+      font-size: 14px;
+      margin: 4px 0 0;
+    }
+
+    /* Feature Cards */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      backdrop-filter: blur(10px);
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+    .card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+    }
+    .card-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      margin-bottom: 12px;
+      background: rgba(76, 141, 255, 0.14);
+      border: 1px solid rgba(76, 141, 255, 0.28);
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 800;
+    }
+    .card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* Terminal Mockup */
+    .terminal {
+      background: var(--term-bg);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      direction: ltr;
+      text-align: left;
+    }
+    .term-bar {
+      background: #131b2c;
+      padding: 10px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+    }
+    .term-dots {
+      display: flex;
+      gap: 7px;
+    }
+    .term-dots span {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+    }
+    .term-title {
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .term-body {
+      padding: 18px 20px;
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.65;
+      overflow-x: auto;
+      white-space: pre;
+      color: #e2e8f0;
+    }
+    .t-cyan { color: #22d3ee; }
+    .t-green { color: #34d399; }
+    .t-yellow { color: #fbbf24; }
+    .t-purple { color: #e879f9; }
+    .t-red { color: #f87171; }
+    .t-gray { color: #94a3b8; }
+    .t-white { color: #ffffff; }
+
+    .menu-item {
+      display: block;
+      padding: 2px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .menu-item:hover, .menu-item.active {
+      background: rgba(76, 141, 255, 0.22);
+    }
+    .menu-info-box {
+      margin-top: 14px;
+      background: rgba(34, 211, 238, 0.08);
+      border: 1px solid rgba(34, 211, 238, 0.30);
+      border-radius: 14px;
+      padding: 14px 18px;
+      font-size: 14px;
+      display: flex;
+      align-items: flex-start;
       gap: 12px;
-      margin-top: 22px;
-      padding-top: 16px;
-      border-top: 1px solid var(--border);
     }
-    button.nav-btn {
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 700;
-      padding: 9px 18px;
-      border-radius: 10px;
+    .menu-info-box strong { color: var(--cyan); }
+
+    /* Screenshots Gallery */
+    .shot-card {
+      background: var(--card);
       border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      cursor: pointer;
-      transition: 0.2s;
+      border-radius: 18px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.2s ease, border-color 0.2s ease;
     }
-    button.nav-btn.primary {
-      background: var(--primary);
-      border-color: var(--primary);
+    .shot-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--cyan);
+    }
+    .shot-img-wrap {
+      position: relative;
+      background: #060911;
+      aspect-ratio: 16 / 10;
+      overflow: hidden;
+      cursor: zoom-in;
+      border-bottom: 1px solid var(--border);
+    }
+    .shot-img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top;
+      transition: transform 0.3s ease;
+    }
+    .shot-card:hover .shot-img-wrap img {
+      transform: scale(1.03);
+    }
+    .zoom-badge {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      background: rgba(8, 13, 24, 0.85);
+      border: 1px solid rgba(255,255,255,0.18);
       color: #fff;
-    }
-    button.nav-btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
-    button.nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-    .dots { display: flex; align-items: center; gap: 7px; }
-    .dot {
-      width: 10px;
-      height: 10px;
+      font-size: 11.5px;
+      padding: 4px 10px;
       border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      cursor: pointer;
-      padding: 0;
-      transition: all 0.25s ease;
+      backdrop-filter: blur(6px);
     }
-    .dot.active { width: 24px; background: var(--primary); border-color: var(--primary); }
+    .shot-caption {
+      padding: 16px 18px;
+    }
+    .shot-caption h3 {
+      margin: 0 0 6px;
+      font-size: 15px;
+      font-weight: 800;
+    }
+    .shot-caption p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Steps Timeline */
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 16px;
+    }
+    .step-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      position: relative;
+    }
+    .step-num {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #4c8dff, #22d3ee);
+      color: #06101f;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+      font-size: 15px;
+    }
+    .step-card h3 { margin: 0 0 8px; font-size: 16px; }
+    .step-card p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+    /* Badges & Code */
+    code {
+      font-family: "JetBrains Mono", Consolas, monospace;
+      background: rgba(76, 141, 255, 0.14);
+      border: 1px solid rgba(76, 141, 255, 0.26);
+      color: #bfdbfe;
+      padding: 1px 7px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      direction: ltr;
+      display: inline-block;
+    }
+    .tag {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: "JetBrains Mono", Consolas, monospace;
+    }
+    .tag-green { background: rgba(52,211,153,0.16); color: var(--green); border: 1px solid rgba(52,211,153,0.35); }
+    .tag-cyan  { background: rgba(34,211,238,0.14); color: var(--cyan);  border: 1px solid rgba(34,211,238,0.35); }
+    .tag-yellow{ background: rgba(251,191,36,0.15); color: var(--yellow);border: 1px solid rgba(251,191,36,0.35); }
+    .tag-purple{ background: rgba(192,132,252,0.16);color: var(--purple);border: 1px solid rgba(192,132,252,0.35); }
+    .tag-red   { background: rgba(248,113,113,0.15);color: var(--red);   border: 1px solid rgba(248,113,113,0.35); }
+
+    /* Decoder Table */
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    th, td {
+      padding: 14px 16px;
+      text-align: right;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: rgba(14, 22, 39, 0.9);
+      color: var(--cyan);
+      font-weight: 700;
+    }
+    tr:last-child td { border-bottom: none; }
+    td { color: var(--muted); }
+
+    /* FAQ Accordion */
+    .faq-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    .faq-q {
+      width: 100%;
+      background: none;
+      border: none;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14.5px;
+      font-weight: 700;
+      padding: 16px 20px;
+      text-align: right;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .faq-q span.arrow {
+      transition: transform 0.25s ease;
+      color: var(--cyan);
+    }
+    .faq-item.open .faq-q span.arrow { transform: rotate(180deg); }
+    .faq-a {
+      display: none;
+      padding: 0 20px 16px;
+      font-size: 13.5px;
+      color: var(--muted);
+      border-top: 1px solid rgba(120, 155, 255, 0.08);
+      padding-top: 12px;
+    }
+    .faq-item.open .faq-a { display: block; }
+
+    /* Lightbox Modal */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(4, 8, 16, 0.92);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 95vw;
+      max-height: 90vh;
+      border-radius: 14px;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 25px 80px rgba(0, 0, 0, 0.8);
+    }
+
+    footer {
+      text-align: center;
+      margin-top: 64px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    @media (max-width: 640px) {
+      .term-body { font-size: 10.5px; }
+    }
   </style>
 </head>
 <body>
-  <main class="shell">
-    <header class="topbar">
+
+  <!-- Top Navigation -->
+  <nav class="navbar">
+    <div class="nav-inner">
       <div class="brand">
-        <span class="badge" id="stepBadge">۱</span>
-        <span class="title" id="headerTitle">معرفی ابزار و ساختار پوشه</span>
+        <span class="brand-icon">N</span>
+        <span>NordVPN Clean IP Scanner <span style="color:var(--cyan)">V3.5</span></span>
       </div>
-      <span class="counter" id="stepCounter">اسلاید ۱ از ۸</span>
-    </header>
-
-    <div class="progress-track"><div class="progress-fill" id="progressBar"></div></div>
-
-    <div id="slidesWrap">
-      <!-- Slide 1 -->
-      <section class="slide active" data-title="معرفی ابزار و ساختار پوشه">
-        <h2>اسکنر ضد-DPI سرورهای NordVPN چیست؟</h2>
-        <p>این ابزار سبک و بدون نیاز به نصب هیچ پکیج اضافه‌ای، بیش از <b>۱۰,۰۰۰ سرور رسمی NordVPN</b> را به‌صورت موازی روی اینترنت شما بررسی می‌کند تا دقیقاً بفهمید کدام پروتکل و کدام سرورها واقعاً باز، کم‌پینگ و پایدارند.</p>
-        <div class="grid">
-          <div class="box">
-            <div class="box-title"><span class="ltr">Run-Scanner.bat</span></div>
-            منوی اجرایی اصلی و سریع ابزار (گزینه‌های ۰ تا ۱۰ و R).
-          </div>
-          <div class="box">
-            <div class="box-title"><span class="ltr">Scan-NordIPs.ps1</span></div>
-            موتور ۳ مرحله‌ای اسکن موازی (۱۰۰ ترد) و تست واقعی DPI.
-          </div>
-          <div class="box">
-            <div class="box-title"><span class="ltr">NordVPN Scanner.lnk</span></div>
-            شورتکات آماده با آیکون اختصاصی (قابل کپی روی دسکتاپ).
-          </div>
-        </div>
-      </section>
-
-      <!-- Slide 2 -->
-      <section class="slide" data-title="قدم اول: آپدیت لیست آفلاین سرورها">
-        <div class="head-row">
-          <h2>قدم اول: دانلود لیست سرورها (گزینه ۶)</h2>
-          <span class="pill pill-blue">VPN روشن</span>
-        </div>
-        <p>چون API رسمی NordVPN ممکن است بدون فیلترشکن باز نشود، فقط <b>بار اول</b> (یا هفته‌ای یک‌بار) با فیلترشکن روشن، فایل <code>Run-Scanner.bat</code> را باز کنید و عدد <b>6</b> را بزنید.</p>
-        <div class="box">
-          <div class="box-title">چه اطلاعاتی در <code>nord_servers.json</code> ذخیره می‌شود؟</div>
-          • کل سرورهای <b>NordWhisper</b>، <b>OpenVPN TCP</b>، <b>IKEv2</b> و <b>SOCKS5</b><br>
-          • برچسب تفکیکی <b>Public</b> (عمومی قابل سرچ در اپ) و <b>Private / Special</b> (اختصاصی)<br>
-          • از این به بعد همه اسکن‌ها کاملاً <b>آفلاین</b> و بدون نیاز به فیلترشکن انجام می‌شوند.
-        </div>
-      </section>
-
-      <!-- Slide 3 -->
-      <section class="slide" data-title="تست طلایی ۱۰ ثانیه‌ای (گزینه ۰)">
-        <div class="head-row">
-          <h2>تست هوشمند ۴ پروتکل (گزینه ۰)</h2>
-          <span class="pill pill-warn">VPN خاموش</span>
-        </div>
-        <p>قبل از اسکن هزاران سرور، فیلترشکن را <b>کاملاً خاموش</b> کنید و گزینه <b>0</b> را بزنید. در ۱۰ ثانیه وضعیت واقعی هر ۴ پروتکل روی اینترنت شما مشخص می‌شود:</p>
-        <div class="grid">
-          <div class="box" style="text-align:center"><div class="box-title"><span class="ltr">OpenVPN TCP</span></div><span class="err ltr">DPI_EOF / OK</span></div>
-          <div class="box" style="text-align:center"><div class="box-title"><span class="ltr">OpenVPN UDP</span></div><span class="err ltr">DROP / OK</span></div>
-          <div class="box" style="text-align:center"><div class="box-title"><span class="ltr">IKEv2 (500)</span></div><span class="ok ltr">IKEv2_OK</span></div>
-          <div class="box" style="text-align:center"><div class="box-title"><span class="ltr">TLS 443</span></div><span class="ok ltr">TLS_OK</span></div>
-        </div>
-        <p style="margin-top:12px">خروجی این تست به‌صورت خودکار در فایل <code>protocol_diagnostic.txt</code> ذخیره می‌شود.</p>
-      </section>
-
-      <!-- Slide 4 -->
-      <section class="slide" data-title="تست عمیق Stage 3 و نمره‌دهی A+">
-        <h2>اسکن ۳ مرحله‌ای و تشخیص دقیق DPI</h2>
-        <p>در گزینه‌های <b>1 تا 5</b>، پس از اسکن سریع ۱۰۰ تردی، ۱۰ سرور برتر وارد تست پایداری ۱۰ ثانیه‌ای (<b>Stage 3</b>) می‌شوند و نمره واقعی <b>A+ / A / B / FAIL</b> می‌گیرند:</p>
-        <div class="grid">
-          <div class="box">
-            <div class="box-title ok">نشانه‌های سرور عالی (A+ / A)</div>
-            • <code>LossPct = 0%</code> و <code>JitterMs &lt; 20</code><br>
-            • <code>UDP4500_OK</code> (در IKEv2) یا <code>TLS+QUIC_OK</code><br>
-            • <code>MTU_OK</code> (عبور سالم بسته‌های بزرگ ۱۳۶۰ بایتی)
-          </div>
-          <div class="box">
-            <div class="box-title err">نشانه‌های بلاک / DPI (FAIL)</div>
-            • <code>LOCAL_DPI_KILL</code> (قطعی زیر ۶۵٪ پینگ توسط DPI ایران)<br>
-            • <code>UDP4500_DROP</code> (بسته بودن تونل داده IKEv2)<br>
-            • <code>NO_QUIC</code> (دراپ شدن UDP 443 در NordWhisper)
-          </div>
-        </div>
-      </section>
-
-      <!-- Slide 5 -->
-      <section class="slide" data-title="تفکیک سرورهای عمومی و اختصاصی">
-        <h2>خروجی تفکیک‌شده در <code>clean_nord_ips.txt</code></h2>
-        <p>پس از هر اسکن، نتایج کامل همراه با راهنمای نرم‌افزار پیشنهادی در <code>clean_nord_ips.txt</code> (و <code>.csv</code>) ذخیره می‌شوند:</p>
-        <div class="grid">
-          <div class="box">
-            <div class="box-title" style="color:#93c5fd">۱. سرورهای عمومی (Public)</div>
-            نام <code>AppSearchName</code> (مثل <code>Denmark #194</code>) قابل سرچ در اپ نورد است؛ با گزینه <b>12</b> نیز می‌توانید تست خودکار ۳۰+۳۰ ثانیه‌ای در اپ نورد بگیرید و با <b>V</b> گزارش را سریع باز کنید.
-          </div>
-          <div class="box">
-            <div class="box-title warn">۲. سرورهای اختصاصی و دانلود <code>.ovpn</code> (گزینه ۷)</div>
-            گزینه <b>7</b> همه سرورها (یا فقط <b>A+ / A</b>) را موازی در دو پوشه جداگانه <code>Public</code> و <code>Private</code> با نام‌گذاری نمره‌دار و کاملاً سازگار با <b>OpenVPN Connect v3</b> دانلود می‌کند.
-          </div>
-        </div>
-      </section>
-
-      <!-- Slide 6 -->
-      <section class="slide" data-title="ساخت یک‌کلیک IKEv2 در ویندوز ۱۱">
-        <h2>ساخت خودکار IKEv2 و تست واقعی IP (گزینه ۱ و ۹)</h2>
-        <p>بعد از اسکن IKEv2 (گزینه <b>1</b>) یا مستقیم از گزینه <b>9</b>، کانکشن رسمی IKEv2 ویندوز ۱۱ ساخته می‌شود:</p>
-        <ol>
-          <li>شماره سرور برتر را از لیست انتخاب کنید.</li>
-          <li><b>Service Username</b> و <b>Service Password</b> اکانت نورد را وارد کنید <i>(از پنل <code>my.nordaccount.com &gt; Manual Setup</code>، نه ایمیل!)</i>.</li>
-          <li>گواهی رسمی <code>nord_root.der</code> خودکار در ویندوز نصب و کانکشن ساخته می‌شود.</li>
-          <li>در پایان با زدن <b>Y</b>، مستقیم وصل شده و با <code>api.ipify.org</code> تایید واقعی <span class="ok ltr">REAL_IP_OK</span> می‌گیرد.</li>
-        </ol>
-      </section>
-
-      <!-- Slide 7 -->
-      <section class="slide" data-title="زنجیره SOCKS5 (راه‌حل ۱۰۰٪ ضد-DPI)">
-        <h2>ساخت لینک SOCKS5 برای Happ / FoxyProxy (گزینه ۸)</h2>
-        <p>اگر روی اینترنت شما همه پروتکل‌های مستقیم نورد زیر DPI مسدود بودند، گزینه <b>8</b> مطمئن‌ترین راه است:</p>
-        <div class="box">
-          ۱. کشور دلخواه (هلند، سوئد یا آمریکا) و خلوت‌ترین سرور SOCKS5 را انتخاب می‌کنید.<br>
-          ۲. لینک آماده <code>socks://...</code> خودکار در کلیپ‌بورد کپی و در <code>nord_socks5_link.txt</code> ذخیره می‌شود.<br>
-          ۳. با روشن نگه داشتن <b>Happ</b> و وارد کردن سرور در <b>FoxyProxy</b> مرورگر (یا Proxy Chain در <b>v2rayN</b>)، بدون قطعی با آی‌پی تمیز NordVPN کار می‌کنید.
-        </div>
-      </section>
-
-      <!-- Slide 8 -->
-      <section class="slide" data-title="ذخیره امن رمز، ضد-شنود DNS و ریست">
-        <h2>امنیت (گزینه ۱۰)، ضد-شنود DNS (گزینه ۱۱) و ریست (R)</h2>
-        <div class="grid">
-          <div class="box">
-            <div class="box-title ok">گزینه ۱۰ — ذخیره رمزنگاری‌شده</div>
-            یوزر و پسورد سرویس نورد را با رمزنگاری بومی ویندوز (<code>DPAPI</code>) در <code>nord_creds.enc</code> ذخیره می‌کند تا هر بار تایپ نکنید.
-          </div>
-          <div class="box">
-            <div class="box-title" style="color:#93c5fd">گزینه ۱۱ — مدیریت DNS / DoH</div>
-            مسمومیت <code>10.10.34.x</code> را چک می‌کند و با یک کلیک DoH ویندوز ۱۱ (<code>9.9.9.9</code> و <code>1.1.1.1</code>) را فعال یا به DHCP برمی‌گرداند.
-          </div>
-          <div class="box">
-            <div class="box-title err">گزینه R — ریست کارخانه‌ای</div>
-            با تایپ <code>YES</code> تمام خروجی‌ها و اطلاعات ذخیره‌شده پاک می‌شوند و فقط فایل‌های خام اسکریپت باقی می‌مانند.
-          </div>
-        </div>
-      </section>
+      <div class="nav-links">
+        <a href="#features">امکانات</a>
+        <a href="#steps">شروع سریع</a>
+        <a href="#menu">نمای منو</a>
+        <a href="#gallery">تصاویر واقعی</a>
+        <a href="#decoder">تفسیر نتایج</a>
+        <a href="#faq">سوالات رایج</a>
+      </div>
     </div>
+  </nav>
 
-    <nav class="nav">
-      <button id="prevBtn" class="nav-btn" type="button">→ اسلاید قبلی</button>
-      <div id="dots" class="dots"></div>
-      <button id="nextBtn" class="nav-btn primary" type="button">اسلاید بعدی ←</button>
-    </nav>
+  <main class="container">
+
+    <!-- Hero -->
+    <section class="hero">
+      <div class="pill"><span class="dot"></span> نسخه V3.5 — حافظه سرورهای طلایی + تست سرعت ۲ ثانیه‌ای + ۵۰ ساب‌نت</div>
+      <h1>پیدا کردن تمیزترین IPهای NordVPN<br>مخصوص اینترنت ایران، تمام‌خودکار</h1>
+      <p>
+        ابزاری هوشمند و بدون نیاز به تنظیم دستی که از بین بیش از ۶٬۷۰۰ سرور NordVPN، سرورهای باز و ضد-DPI اینترنت شما
+        (شاتل، ایرانسل، همراه اول، مخابرات) را پیدا می‌کند، IP واقعی و سرعت تانل را تست می‌کند و روی بهترین سرور قفل می‌شود.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#steps">🚀 شروع کار در ۶۰ ثانیه</a>
+        <a class="btn btn-ghost" href="#gallery">🖼️ دیدن خروجی واقعی اسکریپت</a>
+      </div>
+    </section>
+
+    <!-- Highlights -->
+    <section id="features" class="section">
+      <div class="sec-head">
+        <div>
+          <h2>چرا نسخه V3.5 متفاوت است؟</h2>
+          <p class="sub">طراحی‌شده دقیقاً برای حل مشکل «کانکت میشه ولی IP نمی‌گیره و قطع میشه»</p>
+        </div>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-icon">⚡</div>
+          <h3>اتصال ۱-کلیکه + حافظه طلایی (ISP)</h3>
+          <p>با زدن <code>A</code> همه چیز خودکار انجام می‌شود. سرورهای موفق به تفکیک اپراتور در <code>golden_servers.json</code> ذخیره می‌شوند تا دفعه بعد در ۳ ثانیه مستقیم وصل شوید.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🛡️</div>
+          <h3>تست عمیق ۵۰ ساب‌نت متنوع (/24)</h3>
+          <p>به‌جای تست ۱۰ IP همسایه، ۵۰ رنج <code>/24</code> متفاوت را با تست ماندگاری، جیتر، <code>MTU 1360</code> و حذف فوری (Early-Exit) همراه با نوار پیشرفت و <code>ETA</code> بررسی می‌کند.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🟣</div>
+          <h3>کشف خودکار Double-VPN و Obfuscated</h3>
+          <p>سرورهای کم‌بار و خلوت مثل <code>Denmark - Sweden #3</code> (لود ۲٪) به‌طور خودکار جدا شده و سهمیه اختصاصی در Stage 3 و Auto-Test می‌گیرند.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🚀</div>
+          <h3>تست سرعت ۲ ثانیه‌ای بعد از گرفتن IP</h3>
+          <p>پس از دریافت IP جدید، سرعت دانلود واقعی تانل را بر حسب <code>Mbps</code> می‌سنجد؛ اگر سرور زیر <code>0.8 Mbps</code> ثراتل شده باشد، خودکار سراغ سرور سریع‌تر می‌رود.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🔧</div>
+          <h3>پچ ضد-قطعی خودکار فایل‌های .ovpn</h3>
+          <p>گزینه <code>7</code> هنگام دانلود فایل‌های TCP/UDP، به‌صورت خودکار <code>tun-mtu 1360</code> و <code>mssfix 1320</code> را تزریق می‌کند تا بلک‌هول MTU در OpenVPN Connect برطرف شود.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🔗</div>
+          <h3>زنجیره ۱۰۰٪ ضد-DPI با Happ / Xray</h3>
+          <p>اگر اپراتور اتصال مستقیم نورد را مسدود کرد، با گزینه <code>8</code> لینک <code>SOCKS5</code> رسمی نورد آماده می‌شود تا از داخل Xray/Happ بدون قطعی IP تمیز نورد بگیرید.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Start Steps -->
+    <section id="steps" class="section">
+      <div class="sec-head">
+        <div>
+          <h2>شروع کار در ۴ قدم ساده</h2>
+          <p class="sub">کافی است فایل <code>Run-Scanner.bat</code> را اجرا کنید و مراحل زیر را بروید</p>
+        </div>
+      </div>
+      <div class="steps">
+        <div class="step-card">
+          <div class="step-num">۱</div>
+          <h3>آپدیت لیست سرورها (فقط بار اول)</h3>
+          <p>اگر فایل <code>nord_servers.json</code> ندارید، با VPN روشن گزینه <code>6</code> را بزنید تا لیست کامل ۶ پروتکل + گواهی رسمی IKEv2 ذخیره شود.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">۲</div>
+          <h3>خاموش کردن VPN و اجرای اسکن</h3>
+          <p>فیلترشکن فعلی را <strong>خاموش</strong> کنید. برای اتصال خودکار فقط <code>A</code> بزنید، یا برای تست همه پروتکل‌ها ابتدا <code>0</code> و سپس پروتکل باز (<code>2</code>، <code>3</code>، <code>4</code> یا <code>N</code>) را انتخاب کنید.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">۳</div>
+          <h3>اتصال خودکار و تایید IP واقعی</h3>
+          <p>پایان اسکن فقط <code>Enter</code> بزنید؛ اسکنر اپ NordVPN را باز کرده، رنج‌های خراب را خودکار بلک‌لیست می‌کند و روی اولین سرور سریع با IP واقعی قفل می‌شود.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">۴</div>
+          <h3>روش جایگزین در محدودیت شدید</h3>
+          <p>اگر اتصال مستقیم روی اپراتورتان بسته بود، از گزینه <code>8</code> (زنجیره <code>Happ/Xray + NordVPN SOCKS5</code>) یا گزینه <code>7</code> (فایل <code>.ovpn</code> پچ‌شده با MTU 1360) استفاده کنید.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Menu Mockup -->
+    <section id="menu" class="section">
+      <div class="sec-head">
+        <div>
+          <h2>نمای تعاملی منوی V3.5 (روی هر گزینه کلیک کنید)</h2>
+          <p class="sub">دقیقاً مشابه محیط واقعی <code>Run-Scanner.bat</code> — روی هر خط کلیک کنید تا توضیح فارسی آن را ببینید</p>
+        </div>
+      </div>
+
+      <div class="terminal">
+        <div class="term-bar">
+          <div class="term-dots">
+            <span style="background:#ef4444"></span>
+            <span style="background:#f59e0b"></span>
+            <span style="background:#22c55e"></span>
+          </div>
+          <div class="term-title">NordVPN Clean IP Scanner V3.5 — Run-Scanner.bat</div>
+        </div>
+        <div class="term-body" id="interactiveMenu"><span class="t-cyan">=====================================================================
+  NordVPN Clean IP Scanner V3.5  |  Smart Anti-DPI + Golden Memory
+=====================================================================</span>
+<span class="t-green">  [OK] Server list ready. Turn VPN OFF before scanning.</span>
+
+<span class="t-green">  [ QUICK AUTO - 1-CLICK ZERO-TOUCH ]</span>
+<span class="menu-item active" data-key="A">  <span class="t-green">A)</span>  SMART AUTO-FIND &amp; CONNECT  (Golden Fast-Path + 50 Subnets + Speed)</span>
+
+<span class="t-cyan">  [ PROTOCOL SCANNERS - TURN VPN OFF ]</span>
+<span class="menu-item" data-key="0">  <span class="t-cyan">0)</span>  Auto Protocol Diagnostic   (10s - Tests ALL 5 Protocols!)</span>
+<span class="menu-item" data-key="1">  <span class="t-cyan">1)</span>  Scan IKEv2 UDP 500         (IKE_SA_INIT + UDP 4500 MTU)</span>
+<span class="menu-item" data-key="2">  <span class="t-cyan">2)</span>  Scan NordWhisper 443       (Sustained TLS + QUIC UDP 443)</span>
+<span class="menu-item" data-key="3">  <span class="t-cyan">3)</span>  Scan OpenVPN TCP 443       (RTT Anti-DPI + Double-VPN/Obf)</span>
+<span class="menu-item" data-key="4">  <span class="t-cyan">4)</span>  Scan OpenVPN UDP 1194      (Sustained UDP + Anti-DPI)</span>
+<span class="menu-item" data-key="N">  <span class="t-purple">N)</span>  Scan NordLynx UDP 51820    (WireGuard + UDP Path + MTU)</span>
+<span class="menu-item" data-key="5">  <span class="t-gray">5)</span>  Scan SOCKS5 Proxy 1080</span>
+
+<span class="t-yellow">  [ SETUP &amp; CONNECTION TOOLS ]</span>
+<span class="menu-item" data-key="6">  <span class="t-yellow">6)</span>  Update NordVPN Server List (Standard + Double-VPN + Obf) <span class="t-red">[VPN ON]</span></span>
+<span class="menu-item" data-key="7">  <span class="t-yellow">7)</span>  Download .ovpn Configs     (Auto TCP/UDP + MTU 1360 Anti-Drop)</span>
+<span class="menu-item" data-key="8">  <span class="t-yellow">8)</span>  Happ / Xray + NordVPN SOCKS5 Chain Link (100% DPI-Proof)</span>
+<span class="menu-item" data-key="9">  <span class="t-yellow">9)</span>  Setup Native Windows 11 IKEv2 Connection (1-Click)</span>
+<span class="menu-item" data-key="10"> <span class="t-yellow">10)</span>  Save / Update NordVPN Service Credentials (Encrypted)</span>
+<span class="menu-item" data-key="11"> <span class="t-yellow">11)</span>  Windows 11 Anti-Hijack DNS / DoH Manager</span>
+<span class="menu-item" data-key="12"> <span class="t-yellow">12)</span>  Auto-Test NordVPN App on Top Verified Servers</span>
+
+<span class="t-gray">  [ REPORTS &amp; SYSTEM ]</span>
+<span class="menu-item" data-key="V">  <span class="t-white">V)</span>  View Last Scan Report  |  <span class="t-red">R)</span> Factory Reset  |  <span class="t-gray">Q)</span> Quit</span>
+<span class="t-cyan">=====================================================================</span></div>
+      </div>
+
+      <div class="menu-info-box" id="menuInfoBox">
+        <div>💡</div>
+        <div><strong>گزینه A (پیشنهادی — تک‌کلیک):</strong> اول در ۳ ثانیه سرورهای طلایی قبلی همین اپراتور را چک می‌کند؛ اگر نبود، اسکن کامل ۵۰ ساب‌نت را اجرا کرده و خودش بهترین سرور را به اپ NordVPN وصل می‌کند و IP و سرعت واقعی را تایید می‌کند.</div>
+      </div>
+
+      <!-- Progress Bar Preview -->
+      <div class="terminal" style="margin-top:18px;">
+        <div class="term-bar">
+          <div class="term-dots">
+            <span style="background:#ef4444"></span>
+            <span style="background:#f59e0b"></span>
+            <span style="background:#22c55e"></span>
+          </div>
+          <div class="term-title">Live Progress Bar &amp; ETA Preview (Stage 1 / 2 / 3)</div>
+        </div>
+        <div class="term-body"><span class="t-cyan">[Stage 1/3] Fast Reachability Scan (40 threads, 1500ms timeout)...</span>
+  [##########################] 100% (6758/6758) | Found: 6460 | ETA: Done
+
+<span class="t-cyan">[Stage 2/3] Running Real Protocol Anti-DPI Probe &amp; Stability Test on 6460 IPs...</span>
+  [#################---------]  65% (4199/6460) | Verified: 4199 | ETA: ~24s
+
+<span class="t-cyan">[Stage 3/3] Deep Anti-DPI Stress Test on 50 Diverse /24 Subnets (Standard: 32 | Double-VPN/Obf: 18)...</span>
+  [#####################-----]  82% (41/50) | A+/A: 29 | ETA: ~5s</div>
+      </div>
+    </section>
+
+    <!-- Real Screenshots Gallery -->
+    <section id="gallery" class="section">
+      <div class="sec-head">
+        <div>
+          <h2>تصاویر واقعی از خروجی اسکریپت</h2>
+          <p class="sub">برای بزرگ‌نمایی کامل، روی هر تصویر کلیک کنید</p>
+        </div>
+      </div>
+      <div class="grid-3">
+        <div class="shot-card">
+          <div class="shot-img-wrap" onclick="openLightbox('assets/stage3-verified.jpg')">
+            <img src="assets/stage3-verified.jpg" alt="گزارش رنگی Stage 3 روی ۵۰ ساب‌نت" loading="lazy">
+            <span class="zoom-badge">🔍 بزرگ‌نمایی</span>
+          </div>
+          <div class="shot-caption">
+            <h3>۱. جدول رنگی Stage 3 (۵۰ ساب‌نت متنوع)</h3>
+            <p>نمایش تفکیک‌شده سرورهای تاییدشده با رنگ‌بندی هوشمند: <code>A+</code> عادی (سبز)، <code>Double-VPN</code> (زرد/بنفش)، پینگ، جیتر، لود و وضعیت <code>MTU_OK</code>.</p>
+          </div>
+        </div>
+
+        <div class="shot-card">
+          <div class="shot-img-wrap" onclick="openLightbox('assets/double-vpn-specialty.jpg')">
+            <img src="assets/double-vpn-specialty.jpg" alt="بخش ویژه Double-VPN و Obfuscated" loading="lazy">
+            <span class="zoom-badge">🔍 بزرگ‌نمایی</span>
+          </div>
+          <div class="shot-caption">
+            <h3>۲. بخش ویژه Double-VPN و Obfuscated</h3>
+            <p>سرورهای خلوت با لود ۲ تا ۵ درصد (مثل <code>Denmark - Sweden #3</code>) به‌صورت خودکار جدا و با اولویت بالا نمایش داده می‌شوند.</p>
+          </div>
+        </div>
+
+        <div class="shot-card">
+          <div class="shot-img-wrap" onclick="openLightbox('assets/top-servers-summary.png')">
+            <img src="assets/top-servers-summary.png" alt="جمع‌بندی سرورهای Standard و Private و Auto-Connect" loading="lazy">
+            <span class="zoom-badge">🔍 بزرگ‌نمایی</span>
+          </div>
+          <div class="shot-caption">
+            <h3>۳. تفکیک Standard / Private + اتصال خودکار</h3>
+            <p>در پایان، بهترین نماینده هر رنج <code>/24</code> نمایش داده شده و با یک <code>Enter</code> تست خودکار اتصال و تایید IP واقعی شروع می‌شود.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Result Decoder Table -->
+    <section id="decoder" class="section">
+      <div class="sec-head">
+        <div>
+          <h2>تفسیر سریع ستون‌ها و برچسب‌ها</h2>
+          <p class="sub">هر کدام از عبارت‌های جدول خروجی دقیقاً چه معنایی دارند؟</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>برچسب / ستون</th>
+              <th>وضعیت</th>
+              <th>معنی دقیق و کاربردی</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="tag tag-green">A+</span> / <span class="tag tag-cyan">A</span></td>
+              <td>عالی و آماده اتصال</td>
+              <td>در Stage 3 بدون قطعی و با جیتر پایین تایید شده است. سرورهای <code>A+</code> دارای <code>MTU_OK</code> یا لود زیر ۱۵٪ هستند.</td>
+            </tr>
+            <tr>
+              <td><span class="tag tag-yellow">Double-VPN</span> / <span class="tag tag-purple">Obfuscated</span></td>
+              <td>قابل اتصال در اپ NordVPN</td>
+              <td>سرورهای تخصصی و بسیار خلوت (لود ۲٪ تا ۵٪) که روی اینترنت ایران شانس بسیار بالاتری برای گرفتن IP پایدار دارند.</td>
+            </tr>
+            <tr>
+              <td><span class="tag tag-green">MTU_OK</span></td>
+              <td>نشانه طلایی ضد-قطعی</td>
+              <td>تایید شده که پکت‌های بزرگ ۱۳۶۰ بایتی بدون دراپ شدن رد می‌شوند (کمترین احتمال «کانکت بدون IP»).</td>
+            </tr>
+            <tr>
+              <td><span class="tag tag-cyan">ICMP_NO</span></td>
+              <td>طبیعی (خراب نیست)</td>
+              <td>سرور برای امنیت، پینگ ICMP را بسته است؛ به معنی خراب بودن سرور نیست و فقط تست سایز MTU قابل اندازه‌گیری نبوده است.</td>
+            </tr>
+            <tr>
+              <td><span class="tag tag-green">SERVER_REACHED</span></td>
+              <td>عبور از DPI</td>
+              <td>در OpenVPN TCP یعنی پکت واقعاً به خود سرور NordVPN رسیده و فایروال اپراتور وسط راه اتصال را قطع نکرده است.</td>
+            </tr>
+            <tr>
+              <td><span class="tag tag-red">LOCAL_DPI_KILL</span> / <span class="tag tag-red">SILENT_DROP</span></td>
+              <td>مسدود توسط DPI</td>
+              <td>اتصال توسط فایروال محلی قطع یا بی‌جواب رها شده؛ اسکنر به‌طور خودکار کل رنج <code>/24</code> آن را برای ۶ ساعت بلک‌لیست می‌کند.</td>
+            </tr>
+            <tr>
+              <td><span class="tag tag-yellow">GOLDEN</span></td>
+              <td>سرور طلایی ذخیره‌شده</td>
+              <td>سروری که قبلاً روی همین اپراتور واقعاً وصل شده، IP واقعی داده و سرعت خوب داشته؛ دفعه بعد در اولویت اول تست می‌شود.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section">
+      <div class="sec-head">
+        <div>
+          <h2>سوالات رایج و رفع مشکل</h2>
+          <p class="sub">پاسخ کوتاه به پرتکرارترین سوال‌ها</p>
+        </div>
+      </div>
+
+      <div class="faq-item open">
+        <button class="faq-q" onclick="toggleFaq(this)">
+          <span>چرا گاهی VPN کانکت می‌شود ولی اینترنت ندارم و IP نمی‌گیرد؟</span>
+          <span class="arrow">▼</span>
+        </button>
+        <div class="faq-a">
+          این اتفاق به‌خاطر <strong>فیلترینگ حالت‌دار (Stateful DPI)</strong> یا <strong>بلک‌هول MTU</strong> روی اپراتور است. راه‌حل:
+          اول سرورهای <code>A+</code> با <code>MTU_OK</code> و <code>Double-VPN</code> را تست کنید؛ در OpenVPN Connect از فایل‌های پچ‌شده گزینه <code>7</code> استفاده کنید؛ و اگر اپراتور دیتای مستقیم را کلاً می‌بندد، گزینه <code>8</code> (زنجیره <code>Happ/Xray + SOCKS5</code>) صددرصد تضمینی و بدون قطعی است.
+        </div>
+      </div>
+
+      <div class="faq-item">
+        <button class="faq-q" onclick="toggleFaq(this)">
+          <span>چرا روی ایرانسل ۶٬۴۰۰ سرور پیدا می‌شود ولی روی شاتل فقط حدود ۶۰ سرور؟</span>
+          <span class="arrow">▼</span>
+        </button>
+        <div class="faq-a">
+          شاتل بخش بزرگی از رنج IPهای تجاری NordVPN را در سطح روتینگ مسدود کرده و فقط چند ساب‌نت خاص را باز گذاشته است (اما همان‌ها جیتر فوق‌العاده ۱ تا ۵ms دارند). اسکنر به‌طور خودکار رنج‌های سالم هر اپراتور را پیدا کرده و در <code>golden_servers.json</code> به تفکیک اپراتور جداگانه نگه می‌دارد.
+        </div>
+      </div>
+
+      <div class="faq-item">
+        <button class="faq-q" onclick="toggleFaq(this)">
+          <span>فرق سرورهای Standard و Private-Dedicated چیست؟</span>
+          <span class="arrow">▼</span>
+        </button>
+        <div class="faq-a">
+          سرورهای <strong>Standard</strong>، <strong>Double-VPN</strong> و <strong>Obfuscated</strong> مستقیم با سرچ اسمشان در اپ رسمی NordVPN وصل می‌شوند. سرورهای <strong>Private-Dedicated</strong> برای اتصال در اپ عادی نیستند و باید با گزینه <code>7</code> فایل <code>.ovpn</code> آن‌ها را دانلود کرده و در برنامه <strong>OpenVPN Connect</strong> ایمپورت کنید.
+        </div>
+      </div>
+
+      <div class="faq-item">
+        <button class="faq-q" onclick="toggleFaq(this)">
+          <span>چطور همه فایل‌های کش، بلک‌لیست و پسوردهای ذخیره‌شده را کامل پاک کنم؟</span>
+          <span class="arrow">▼</span>
+        </button>
+        <div class="faq-a">
+          در منوی اصلی حرف <code>R</code> (Factory Reset) را بزنید و <code>YES</code> تایپ کنید تا تمام خروجی‌ها، <code>bad_subnets.json</code>، <code>golden_servers.json</code>، پسوردهای رمزنگاری‌شده و فایل‌های <code>.ovpn</code> کاملاً پاک شوند و پوشه به حالت کارخانه برگردد.
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      ساخته‌شده برای <strong>NordVPN Clean IP Scanner V3.5</strong> &bull;
+      <a href="https://github.com/miladbahmanyar22-dev/nord-ip-scanner" target="_blank">مشاهده پروژه در GitHub</a>
+    </footer>
+
   </main>
 
-  <script>
-    const slides = Array.from(document.querySelectorAll('.slide'));
-    const prevBtn = document.getElementById('prevBtn');
-    const nextBtn = document.getElementById('nextBtn');
-    const dotsWrap = document.getElementById('dots');
-    const stepBadge = document.getElementById('stepBadge');
-    const stepCounter = document.getElementById('stepCounter');
-    const headerTitle = document.getElementById('headerTitle');
-    const progressBar = document.getElementById('progressBar');
-    const faDigits = ['۰','۱','۲','۳','۴','۵','۶','۷','۸','۹'];
-    const toFa = n => String(n).replace(/\d/g, d => faDigits[d]);
+  <!-- Fullscreen Lightbox -->
+  <div class="lightbox" id="lightbox" onclick="closeLightbox()">
+    <img id="lightboxImg" src="" alt="پیش‌نمایش کامل تصویر">
+  </div>
 
-    let idx = 0;
-    slides.forEach((_, i) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'dot';
-      b.title = `اسلاید ${toFa(i + 1)}`;
-      b.addEventListener('click', () => go(i));
-      dotsWrap.appendChild(b);
+  <script>
+    const menuDetails = {
+      A:  "<strong>گزینه A (تک‌کلیک هوشمند):</strong> اول در ۳ ثانیه سرورهای طلایی قبلی همین اپراتور را چک می‌کند؛ اگر وصل نشد، اسکن ۵۰ ساب‌نت را اجرا کرده و خودش بهترین سرور را به اپ NordVPN وصل و IP و سرعت واقعی را تایید می‌کند.",
+      0:  "<strong>گزینه 0 (تشخیص خودکار ۵ پروتکل):</strong> در حدود ۱۰ ثانیه هر ۵ پروتکل (OpenVPN TCP/UDP، IKEv2، TLS/NordWhisper و NordLynx) را هم‌زمان روی اینترنت شما تست می‌کند تا بفهمید کدام پروتکل بازتر است.",
+      1:  "<strong>گزینه 1 (اسکن IKEv2 UDP 500):</strong> پکت واقعی IKE_SA_INIT و همچنین پکت بزرگ ۱۲۸۰ بایتی روی UDP 4500 (NAT-T) را تست می‌کند. عالی برای VPN داخلی ویندوز ۱۱ (گزینه ۹).",
+      2:  "<strong>گزینه 2 (اسکن NordWhisper 443):</strong> پایداری جریان چندبسته‌ای TLS و پکت QUIC روی پورت ۴۴۳ را تست می‌کند تا DPIهای خاموش (Silent Drop) را حذف کند.",
+      3:  "<strong>گزینه 3 (اسکن OpenVPN TCP 443):</strong> با الگوریتم RTT Fingerprinting تشخیص می‌دهد پکت به سرور نورد رسیده (SERVER_REACHED) یا توسط DPI محلی کشته شده؛ همراه با سهمیه اختصاصی Double-VPN و Obfuscated.",
+      4:  "<strong>گزینه 4 (اسکن OpenVPN UDP 1194):</strong> تست چندبسته‌ای روی پورت ۱۱۹۴ با تشخیص ثراتلینگ UDP. گزینه ۷ بعد از این اسکن خودکار فایل‌های .udp.ovpn دانلود می‌کند.",
+      N:  "<strong>گزینه N (اسکن NordLynx / WireGuard UDP 51820):</strong> بررسی باز بودن مسیر سرور، تست پکت ۱۴۸ و ۱۲۸۰ بایتی WireGuard، تایید باز بودن مسیر دوطرفه UDP و چک MTU 1360.",
+      5:  "<strong>گزینه 5 (اسکن SOCKS5 Proxy 1080):</strong> تست مستقیم سرورهای پروکسی SOCKS5 نورد برای استفاده در مرورگر یا پروکسی‌چین.",
+      6:  "<strong>گزینه 6 (آپدیت لیست سرورها — با VPN روشن):</strong> دانلود آخرین لیست کامل همه سرورهای NordVPN (استاندارد، Double-VPN، Obfuscated، NordLynx، IKEv2 و SOCKS5) + گواهی روت.",
+      7:  "<strong>گزینه 7 (دانلود فایل‌های .ovpn ضد-قطعی):</strong> دانلود موازی فایل‌های رسمی TCP یا UDP با فیلتر A+/A و تزریق خودکار tun-mtu 1360 و mssfix 1320 برای OpenVPN Connect.",
+      8:  "<strong>گزینه 8 (زنجیره Happ/Xray + SOCKS5):</strong> ساخت لینک آماده socks:// و کپی در کلیپ‌بورد برای عبور دادن ترافیک از Xray و خروج با IP تمیز NordVPN (صددرصد ضد-DPI).",
+      9:  "<strong>گزینه 9 (ساخت خودکار IKEv2 ویندوز ۱۱):</strong> نصب خودکار گواهی رسمی NordVPN و ساخت کانکشن IKEv2 بومی ویندوز با رمزنگاری استاندارد + تست واقعی IP.",
+      10: "<strong>گزینه 10 (ذخیره رمزنگاری‌شده اکانت):</strong> ذخیره امن Service Username و Password نورد با رمزنگاری Windows DPAPI برای استفاده خودکار در گزینه‌های ۸ و ۹.",
+      11: "<strong>گزینه 11 (مدیریت DNS ضد-تحریم / DoH):</strong> تشخیص مسمومیت DNS (آی‌پی 10.10.34.x) و فعال‌سازی یا بازگشت DoH روی ویندوز ۱۱.",
+      12: "<strong>گزینه 12 (تست خودکار در اپ NordVPN):</strong> اتصال ترتیبی به بهترین سرورهای متنوع /24 در اپ نورد، تست IP واقعی، تست سرعت ۲ ثانیه‌ای و ذخیره در سرورهای طلایی.",
+      V:  "<strong>گزینه‌های V / R / Q:</strong> با V گزارش آخرین اسکن باز می‌شود؛ با R تمام فایل‌های کش و پسوردها پاک شده و پوشه به حالت کارخانه برمی‌گردد؛ با Q خارج می‌شوید."
+    };
+
+    document.querySelectorAll(".menu-item").forEach(el => {
+      el.addEventListener("click", () => {
+        document.querySelectorAll(".menu-item").forEach(x => x.classList.remove("active"));
+        el.classList.add("active");
+        const key = el.getAttribute("data-key");
+        const box = document.getElementById("menuInfoBox");
+        box.innerHTML = "<div>💡</div><div>" + (menuDetails[key] || "") + "</div>";
+      });
     });
 
-    function go(n) {
-      idx = Math.max(0, Math.min(slides.length - 1, n));
-      slides.forEach((s, i) => s.classList.toggle('active', i === idx));
-      Array.from(dotsWrap.children).forEach((d, i) => d.classList.toggle('active', i === idx));
-      stepBadge.textContent = toFa(idx + 1);
-      stepCounter.textContent = `اسلاید ${toFa(idx + 1)} از ${toFa(slides.length)}`;
-      headerTitle.textContent = slides[idx].dataset.title;
-      progressBar.style.width = `${((idx + 1) / slides.length) * 100}%`;
-      prevBtn.disabled = idx === 0;
-      nextBtn.disabled = idx === slides.length - 1;
+    function toggleFaq(btn) {
+      btn.parentElement.classList.toggle("open");
     }
 
-    prevBtn.addEventListener('click', () => go(idx - 1));
-    nextBtn.addEventListener('click', () => go(idx + 1));
-    document.addEventListener('keydown', e => {
-      if (e.key === 'ArrowLeft') go(idx + 1);
-      if (e.key === 'ArrowRight') go(idx - 1);
+    function openLightbox(src) {
+      const lb = document.getElementById("lightbox");
+      document.getElementById("lightboxImg").src = src;
+      lb.classList.add("open");
+    }
+
+    function closeLightbox() {
+      document.getElementById("lightbox").classList.remove("open");
+    }
+
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") closeLightbox();
     });
-    go(0);
   </script>
 </body>
 </html>
