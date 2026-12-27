@@ -11,6 +11,7 @@ protocol_diagnostic.txt
 verified_best_server.txt
 bad_subnets.json
 golden_servers.json
+server_history.json
 nord_root.der
 ovpn_configs/
 zapret_test/

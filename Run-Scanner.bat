@@ -1,12 +1,12 @@
 @echo off
 chcp 65001 >nul
 for /f %%A in ('echo prompt $E ^| cmd') do set "ESC=%%A"
-title NordVPN Clean IP Scanner V3.5 (Golden Memory + Speed Check + 50-Subnet Anti-DPI)
+title NordVPN Clean IP Scanner V3.6 (Reliability History + Smart Recommendation + 50 Subnets)
 
 :menu
 cls
 echo %ESC%[96m=====================================================================%ESC%[0m
-echo %ESC%[96m  NordVPN Clean IP Scanner V3.5  ^|  Smart Anti-DPI + Golden Memory%ESC%[0m
+echo %ESC%[96m  NordVPN Clean IP Scanner V3.6  ^|  Zero-Loss History + Smart Pick%ESC%[0m
 echo %ESC%[96m=====================================================================%ESC%[0m
 
 if not exist "%~dp0nord_servers.json" (

@@ -45,6 +45,7 @@ $CredFile    = Join-Path $ScriptDir "nord_creds.enc"
 $BestFile    = Join-Path $ScriptDir "verified_best_server.txt"
 $BadSubFile  = Join-Path $ScriptDir "bad_subnets.json"
 $GoldenFile  = Join-Path $ScriptDir "golden_servers.json"
+$HistoryFile = Join-Path $ScriptDir "server_history.json"
 
 function Get-Subnet24 {
     param([string]$Ip)
@@ -262,6 +263,113 @@ function Test-TunnelSpeedMbps {
     return -1
 }
 
+function Load-ServerHistory {
+    $map = @{}
+    if (-not (Test-Path $HistoryFile)) { return $map }
+    try {
+        $raw = Get-Content -Path $HistoryFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($prop in $raw.PSObject.Properties) {
+            $map[$prop.Name] = $prop.Value
+        }
+    } catch {}
+    return $map
+}
+
+function Save-ServerHistory {
+    param([hashtable]$Map)
+    try {
+        if ($Map.Count -eq 0) { return }
+        # Keep up to 400 most-reliable / most-recent entries so JSON stays fast & compact
+        $entries = @($Map.GetEnumerator() | Sort-Object { $_.Value.RealIpWins * 100 + $_.Value.SeenOk * 10 - $_.Value.FailCount * 3 } -Descending | Select-Object -First 400)
+        $obj = New-Object PSObject
+        foreach ($e in $entries) {
+            $obj | Add-Member -NotePropertyName $e.Key -NotePropertyValue $e.Value -Force
+        }
+        $obj | ConvertTo-Json -Depth 4 | Set-Content -Path $HistoryFile -Encoding UTF8
+    } catch {}
+}
+
+function Update-ServerHistoryRecord {
+    param(
+        [hashtable]$HistMap,
+        [string]$IspTag,
+        [string]$ModeTag,
+        [object]$ServerObj,
+        [bool]$IsHealthyNow,
+        [bool]$VerifiedRealIp = $false
+    )
+    if (-not $ServerObj -or -not $ServerObj.IP) { return $null }
+    $key = "$IspTag|$ModeTag|$($ServerObj.IP)"
+    $nowStr = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+    $pingNow = if ($ServerObj.AvgMs -and [int]$ServerObj.AvgMs -lt 9000) { [int]$ServerObj.AvgMs } else { 0 }
+
+    if ($HistMap.ContainsKey($key)) {
+        $rec = $HistMap[$key]
+        $rec.SeenTotal = [int]$rec.SeenTotal + 1
+        if ($IsHealthyNow) {
+            $rec.SeenOk = [int]$rec.SeenOk + 1
+            $rec.Streak = [int]$rec.Streak + 1
+        } else {
+            $rec.FailCount = [int]$rec.FailCount + 1
+            $rec.Streak = 0
+        }
+        if ($VerifiedRealIp) { $rec.RealIpWins = [int]$rec.RealIpWins + 1 }
+        if ($pingNow -gt 0) {
+            $oldEma = if ($rec.EmaPing -and [int]$rec.EmaPing -gt 0) { [int]$rec.EmaPing } else { $pingNow }
+            $rec.EmaPing = [int][math]::Round(($oldEma * 0.65) + ($pingNow * 0.35))
+        }
+        $rec.LastSeen      = $nowStr
+        $rec.LastGrade     = if ($ServerObj.Grade) { $ServerObj.Grade } else { $rec.LastGrade }
+        $rec.LoadPct       = if ($null -ne $ServerObj.LoadPct) { [int]$ServerObj.LoadPct } else { $rec.LoadPct }
+        $rec.Mtu1360       = if ($ServerObj.Mtu1360 -and $ServerObj.Mtu1360 -ne "-") { $ServerObj.Mtu1360 } else { $rec.Mtu1360 }
+        $rec.AccessType    = if ($ServerObj.AccessType) { $ServerObj.AccessType } else { $rec.AccessType }
+        $rec.AppSearchName = if ($ServerObj.AppSearchName) { $ServerObj.AppSearchName } else { $rec.AppSearchName }
+        $HistMap[$key] = $rec
+    } else {
+        $rec = [PSCustomObject]@{
+            Isp           = $IspTag
+            Mode          = $ModeTag
+            IP            = $ServerObj.IP
+            AppSearchName = $ServerObj.AppSearchName
+            Hostname      = $ServerObj.Hostname
+            AccessType    = if ($ServerObj.AccessType) { $ServerObj.AccessType } else { "Public" }
+            Country       = $ServerObj.Country
+            City          = $ServerObj.City
+            Category      = $ServerObj.Category
+            SeenOk        = if ($IsHealthyNow) { 1 } else { 0 }
+            SeenTotal     = 1
+            FailCount     = if ($IsHealthyNow) { 0 } else { 1 }
+            Streak        = if ($IsHealthyNow) { 1 } else { 0 }
+            RealIpWins    = if ($VerifiedRealIp) { 1 } else { 0 }
+            EmaPing       = if ($pingNow -gt 0) { $pingNow } else { 150 }
+            LoadPct       = if ($null -ne $ServerObj.LoadPct) { [int]$ServerObj.LoadPct } else { 10 }
+            Mtu1360       = if ($ServerObj.Mtu1360) { $ServerObj.Mtu1360 } else { "-" }
+            LastGrade     = if ($ServerObj.Grade) { $ServerObj.Grade } else { "-" }
+            LastSeen      = $nowStr
+        }
+        $HistMap[$key] = $rec
+    }
+    return $rec
+}
+
+function Get-ReliabilityBonus {
+    param([object]$Rec)
+    if (-not $Rec -or [int]$Rec.SeenTotal -le 0) { return 0 }
+    $relPct = [double]$Rec.SeenOk / [double]$Rec.SeenTotal
+    $bonus  = 0
+    # Reward proven consistency across multiple scans + real verified IP wins
+    if ([int]$Rec.SeenTotal -ge 2) {
+        $bonus -= [int][math]::Round($relPct * 90)
+        $bonus -= [math]::Min(60, [int]$Rec.Streak * 15)
+    }
+    $bonus -= [math]::Min(180, [int]$Rec.RealIpWins * 60)
+    # Soft decay for repeated failures (never hard-deletes!)
+    if ([int]$Rec.FailCount -gt [int]$Rec.SeenOk) {
+        $bonus += [math]::Min(180, ([int]$Rec.FailCount - [int]$Rec.SeenOk) * 45)
+    }
+    return $bonus
+}
+
 function Write-LiveProgressBar {
     param(
         [int]$Completed,
@@ -368,7 +476,7 @@ function Invoke-FactoryReset {
     }
 
     $targetsToDelete = @(
-        $DataFile, $OutCsv, $OutTxt, $DiagTxt, $ChainFile, $CredFile, $BestFile, $BadSubFile, $GoldenFile,
+        $DataFile, $OutCsv, $OutTxt, $DiagTxt, $ChainFile, $CredFile, $BestFile, $BadSubFile, $GoldenFile, $HistoryFile,
         (Join-Path $ScriptDir "nord_socks5_link.txt"),
         (Join-Path $ScriptDir "nord_root.der")
     )
@@ -1132,13 +1240,14 @@ function Start-NordAppAutoTest {
         if ($act -eq "3") { return }
     }
 
-    # Detect current ISP before connecting so Golden Servers are scoped per-ISP (Shatel, Irancell, etc.)
+    # Detect current ISP before connecting so Golden Servers & History are scoped per-ISP (Shatel, Irancell, etc.)
     $ispTag = Get-CurrentIspTag
     Write-Host "  Detected Network/ISP: $ispTag" -ForegroundColor Gray
 
-    # Prepend previously verified Golden Servers for this ISP (if not already in $list head)
-    $badSubnets = Load-BadSubnets -TtlHours 6
-    $goldenList = @(Load-GoldenServers -IspTag $ispTag | Where-Object { -not $badSubnets.ContainsKey((Get-Subnet24 -Ip $_.IP)) })
+    # Load history & golden servers; use session-only skip map so failed /24s aren't permanently deleted across future scans
+    $histMap = Load-ServerHistory
+    $sessionBadSubs = @{}
+    $goldenList = @(Load-GoldenServers -IspTag $ispTag)
     if ($goldenList.Count -gt 0) {
         $list = @() + $goldenList + $list
     }
@@ -1153,13 +1262,9 @@ function Start-NordAppAutoTest {
     if ($nonFail.Count -gt 0) { $list = $nonFail }
 
     # Pick maximally diverse /24 candidates
-    $testSet = @(Select-DiverseServers -Servers $list -Count $MaxTest -MaxPerSubnet 1 -MaxPerCountry 3 -BadSubnets $badSubnets)
-    if ($testSet.Count -eq 0) {
-        # Fallback if every /24 was blacklisted
-        $testSet = @(Select-DiverseServers -Servers $list -Count $MaxTest -MaxPerSubnet 1 -MaxPerCountry 3)
-    }
+    $testSet = @(Select-DiverseServers -Servers $list -Count $MaxTest -MaxPerSubnet 1 -MaxPerCountry 3)
     $actualMax = $testSet.Count
-    Write-Host "  Selected $actualMax diverse /24 servers (Golden: $($goldenList.Count) | Auto-skipping FAIL & $($badSubnets.Count) bad /24 subnet(s))." -ForegroundColor Gray
+    Write-Host "  Selected $actualMax diverse /24 servers (Golden: $($goldenList.Count) | Reliability History active)." -ForegroundColor Gray
 
     # Ensure NordVPN app is open
     if (-not (Get-Process -Name "NordVPN" -ErrorAction SilentlyContinue)) {
@@ -1188,8 +1293,8 @@ function Start-NordAppAutoTest {
         $idx++
         $sName = $srv.AppSearchName
         $sub24 = Get-Subnet24 -Ip $srv.IP
-        if ($badSubnets.ContainsKey($sub24)) {
-            Write-Host "`n[$idx / $actualMax] [AUTO-SKIP] '$sName' ($($srv.IP)) — subnet $sub24 already failed." -ForegroundColor DarkGray
+        if ($sessionBadSubs.ContainsKey($sub24)) {
+            Write-Host "`n[$idx / $actualMax] [SESSION-SKIP] '$sName' ($($srv.IP)) — subnet $sub24 already failed in this session." -ForegroundColor DarkGray
             continue
         }
 
@@ -1219,8 +1324,10 @@ function Start-NordAppAutoTest {
         Write-Host ""
 
         if (-not $connected) {
-            Write-Host "  [NOT CONNECTED] '$sName' failed within 25s. Blacklisting $sub24 & trying next..." -ForegroundColor Red
-            Add-BadSubnet -Map $badSubnets -Ip $srv.IP -Reason "NOT_CONNECTED"
+            Write-Host "  [NOT CONNECTED] '$sName' failed within 25s. Recording soft decay & trying next..." -ForegroundColor Red
+            $sessionBadSubs[$sub24] = $true
+            [void](Update-ServerHistoryRecord -HistMap $histMap -IspTag $ispTag -ModeTag $Mode -ServerObj $srv -IsHealthyNow $false)
+            Save-ServerHistory -Map $histMap
             & $nordExe -d | Out-Null
             continue
         }
@@ -1303,19 +1410,25 @@ function Start-NordAppAutoTest {
                 "Scan Latency   : $($winObj.AvgMs) ms"
             ) | Set-Content -Path $BestFile -Encoding UTF8
 
-            # Save to Golden Servers memory for instant 3-second reconnect next time on this ISP!
+            # Save to Golden Servers & Reliability History for instant reconnect + top ranking on this ISP!
             Save-GoldenServer -IspTag $ispTag -AppSearchName $sName -Hostname $srv.Hostname -IP $srv.IP -Country $srv.Country -Mode $Mode -SpeedMbps $(if($speedMbps -gt 0){$speedMbps}else{0})
+            [void](Update-ServerHistoryRecord -HistMap $histMap -IspTag $ispTag -ModeTag $Mode -ServerObj $srv -IsHealthyNow $true -VerifiedRealIp $true)
+            Save-ServerHistory -Map $histMap
 
             Write-Host "  Saved to Golden Servers ($ispTag) & $BestFile" -ForegroundColor Cyan
             Write-Host "  Staying CONNECTED to '$sName' (IP: $newIp | $speedText). Done!" -ForegroundColor Green
             return $true
         } elseif ($droppedEarly) {
-            Write-Host "  [DROPPED EARLY] '$sName' disconnected before assigning IP. Auto-blacklisting $sub24..." -ForegroundColor Yellow
-            Add-BadSubnet -Map $badSubnets -Ip $srv.IP -Reason "DROPPED_EARLY"
+            Write-Host "  [DROPPED EARLY] '$sName' disconnected before assigning IP. Recording soft decay..." -ForegroundColor Yellow
+            $sessionBadSubs[$sub24] = $true
+            [void](Update-ServerHistoryRecord -HistMap $histMap -IspTag $ispTag -ModeTag $Mode -ServerObj $srv -IsHealthyNow $false)
+            Save-ServerHistory -Map $histMap
             & $nordExe -d | Out-Null
         } else {
-            Write-Host "  [NO IP] '$sName' connected but gave no working IP within 25s. Auto-blacklisting $sub24..." -ForegroundColor Yellow
-            Add-BadSubnet -Map $badSubnets -Ip $srv.IP -Reason "NO_IP"
+            Write-Host "  [NO IP] '$sName' connected but gave no working IP within 25s. Recording soft decay..." -ForegroundColor Yellow
+            $sessionBadSubs[$sub24] = $true
+            [void](Update-ServerHistoryRecord -HistMap $histMap -IspTag $ispTag -ModeTag $Mode -ServerObj $srv -IsHealthyNow $false)
+            Save-ServerHistory -Map $histMap
             & $nordExe -d | Out-Null
         }
     }
@@ -1414,7 +1527,7 @@ if ($Port -eq 0) {
 
 $isUdpMode = ($Mode -in @("OpenVpnUdp", "IKEv2", "NordLynx"))
 
-Write-Host "`n=== NordVPN Clean IP Scanner V3.5 (Smart Anti-DPI + Golden Memory + 50 Subnets) ===" -ForegroundColor Cyan
+Write-Host "`n=== NordVPN Clean IP Scanner V3.6 (Zero-Loss Reliability History + Smart Recommendation) ===" -ForegroundColor Cyan
 Write-Host "List Updated : $($raw.UpdatedAt)"
 Write-Host "Mode         : $Mode | Country: $(if($Country){$Country}else{'All'}) | Port: $(if($isUdpMode){'UDP'}else{'TCP'}) $Port | Targets: $($targets.Count)$(if($skippedBadCount -gt 0){" (Note: $skippedBadCount IPs in $($badSubnets.Count) recently-failed /24 subnets will be deprioritized)"})"
 
@@ -2165,29 +2278,35 @@ if ($deepTargets.Count -gt 0 -and $Mode -ne "Socks5") {
     $pool3.Close(); $pool3.Dispose()
     $deepResults = $deepResults.ToArray()
 
-    # Automatically blacklist /24 subnets that clearly failed DPI/Silent-Drop in Stage 3
-    $autoBlacklisted = 0
+    # Update Cumulative Reliability History per-ISP & per-Mode (Zero-Loss: soft decay, never hard-deletes!)
+    $scanIsp = Get-CurrentIspTag
+    $histMap = Load-ServerHistory
     foreach ($dr in $deepResults) {
-        if ($dr.DataChannel -in @("SILENT_DROP","DPI_CUT","UDP4500_DROP","UDP4500_MTU_DROP","OVPN_UDP_DROP","UDP_BLOCKED") -or $dr.DataChannel -like "LOCAL_DPI_KILL*") {
-            Add-BadSubnet -Map $badSubnets -Ip $dr.IP -Reason $dr.DataChannel
-            $autoBlacklisted++
-        }
+        $isHealthyNow = ($dr.Grade -in @("A+", "A", "B"))
+        $rec = Update-ServerHistoryRecord -HistMap $histMap -IspTag $scanIsp -ModeTag $Mode -ServerObj $dr -IsHealthyNow $isHealthyNow
+        $relBonus = Get-ReliabilityBonus -Rec $rec
+        $dr.Score = [math]::Max(1, ([int]$dr.Score + $relBonus))
+        $histStr  = if ($rec) { "$($rec.SeenOk)/$($rec.SeenTotal)" } else { "1/1" }
+        $relPct   = if ($rec -and [int]$rec.SeenTotal -gt 0) { [int][math]::Round(([double]$rec.SeenOk / [double]$rec.SeenTotal) * 100) } else { 100 }
+        $dr | Add-Member -NotePropertyName Hist   -NotePropertyValue $histStr -Force
+        $dr | Add-Member -NotePropertyName RelPct -NotePropertyValue $relPct  -Force
     }
 
     $deepSorted = @($deepResults | Sort-Object Score, LoadPct, AvgMs)
     $deepGood   = @($deepSorted | Where-Object { $_.Grade -in @("A+", "A", "B") })
     $deepFail   = @($deepSorted | Where-Object { $_.Grade -eq "FAIL" })
 
-    Write-Host "`n================================================================================================" -ForegroundColor Magenta
-    Write-Host ("  STAGE 3 VERIFIED SERVERS ({0} Tested | A+: {1} | A: {2} | B: {3} | FAIL: {4})" -f `
+    Write-Host "`n======================================================================================================" -ForegroundColor Magenta
+    Write-Host ("  STAGE 3 VERIFIED SERVERS [{0}] ({1} Tested | A+: {2} | A: {3} | B: {4} | FAIL: {5})" -f `
+        $scanIsp,
         $deepSorted.Count,
         (@($deepSorted | Where-Object { $_.Grade -eq "A+" }).Count),
         (@($deepSorted | Where-Object { $_.Grade -eq "A"  }).Count),
         (@($deepSorted | Where-Object { $_.Grade -eq "B"  }).Count),
         $deepFail.Count) -ForegroundColor Magenta
-    Write-Host "================================================================================================" -ForegroundColor Magenta
-    Write-Host ("  {0,-5} {1,-11} {2,-26} {3,-16} {4,-14} {5,5} {6,4} {7,5} {8,-8} {9}" -f "Grade", "Type", "AppSearchName", "IP", "Country", "Ping", "Jit", "Load", "MTU", "DataChannel") -ForegroundColor DarkGray
-    Write-Host ("  " + ("-" * 96)) -ForegroundColor DarkGray
+    Write-Host "======================================================================================================" -ForegroundColor Magenta
+    Write-Host ("  {0,-5} {1,-11} {2,-25} {3,-16} {4,-13} {5,5} {6,4} {7,5} {8,-6} {9,-7} {10}" -f "Grade", "Type", "AppSearchName", "IP", "Country", "Ping", "Jit", "Load", "Hist", "MTU", "DataChannel") -ForegroundColor DarkGray
+    Write-Host ("  " + ("-" * 102)) -ForegroundColor DarkGray
 
     foreach ($r in $deepGood) {
         $isPrivateRow = ($r.AccessType -notin @("Public", "Double-VPN", "Obfuscated") -and $r.AccessType)
@@ -2207,32 +2326,77 @@ if ($deepTargets.Count -gt 0 -and $Mode -ne "Socks5") {
             "Private-Special"   { "Private" }
             default             { "Standard" }
         }
-        $cShort  = if ($r.Country.Length -gt 14) { $r.Country.Substring(0, 14) } else { $r.Country }
-        $nShort  = if ($r.AppSearchName.Length -gt 26) { $r.AppSearchName.Substring(0, 26) } else { $r.AppSearchName }
-        Write-Host ("  {0,-5} {1,-11} {2,-26} {3,-16} {4,-14} {5,4}ms {6,3}ms {7,4}% {8,-8} {9}" -f `
-            $r.Grade, $typeTag, $nShort, $r.IP, $cShort, $r.AvgMs, $r.JitterMs, $r.LoadPct, $r.Mtu1360, $r.DataChannel) -ForegroundColor $rowColor
+        $cShort  = if ($r.Country.Length -gt 13) { $r.Country.Substring(0, 13) } else { $r.Country }
+        $nShort  = if ($r.AppSearchName.Length -gt 25) { $r.AppSearchName.Substring(0, 25) } else { $r.AppSearchName }
+        $hStr    = if ($r.Hist) { $r.Hist } else { "1/1" }
+        Write-Host ("  {0,-5} {1,-11} {2,-25} {3,-16} {4,-13} {5,4}ms {6,3}ms {7,4}% {8,-6} {9,-7} {10}" -f `
+            $r.Grade, $typeTag, $nShort, $r.IP, $cShort, $r.AvgMs, $r.JitterMs, $r.LoadPct, $hStr, $r.Mtu1360, $r.DataChannel) -ForegroundColor $rowColor
     }
     if ($deepFail.Count -gt 0) {
-        Write-Host "`n  [FILTERED] $($deepFail.Count) server(s) failed Stage 3 DPI/Stability test and were hidden." -ForegroundColor DarkYellow
-    }
-    if ($autoBlacklisted -gt 0) {
-        Write-Host "  [AUTO-LEARN] Temporarily blacklisted $autoBlacklisted DPI-blocked /24 subnet(s) for 6h." -ForegroundColor Yellow
+        Write-Host "`n  [HISTORY] $($deepFail.Count) server(s) failed Stage 3 now — soft score decay applied (never permanently deleted)." -ForegroundColor DarkYellow
     }
 
-    # Merge Stage 3 fields onto $sorted for CSV/TXT export
+    # Merge Stage 3 fields onto $sorted + preserve previously-healthy ISP servers (Zero-Loss Merge!)
     $deepMap = @{}
     foreach ($dr in $deepSorted) { $deepMap[$dr.IP] = $dr }
-    $sorted = @($sorted | ForEach-Object {
-        if ($deepMap.ContainsKey($_.IP)) {
-            $deepMap[$_.IP]
+    $currentIps = @{}
+    $mergedList = New-Object System.Collections.Generic.List[object]
+    foreach ($item in $sorted) {
+        $currentIps[$item.IP] = $true
+        if ($deepMap.ContainsKey($item.IP)) {
+            $mergedList.Add($deepMap[$item.IP])
         } else {
-            $_ | Add-Member -NotePropertyName JitterMs    -NotePropertyValue "-" -Force
-            $_ | Add-Member -NotePropertyName DataChannel -NotePropertyValue "-" -Force
-            $_ | Add-Member -NotePropertyName Mtu1360     -NotePropertyValue "-" -Force
-            $_ | Add-Member -NotePropertyName Grade       -NotePropertyValue "-" -Force
-            $_
+            $hKey = "$scanIsp|$Mode|$($item.IP)"
+            $hStr = "-"
+            $rPct = 0
+            if ($histMap.ContainsKey($hKey)) {
+                $hr = $histMap[$hKey]
+                $hStr = "$($hr.SeenOk)/$($hr.SeenTotal)"
+                $rPct = if ([int]$hr.SeenTotal -gt 0) { [int][math]::Round(([double]$hr.SeenOk / [double]$hr.SeenTotal) * 100) } else { 0 }
+                $item.Score = [math]::Max(1, ([int]$item.Score + (Get-ReliabilityBonus -Rec $hr)))
+            }
+            $item | Add-Member -NotePropertyName JitterMs    -NotePropertyValue "-"   -Force
+            $item | Add-Member -NotePropertyName DataChannel -NotePropertyValue "-"   -Force
+            $item | Add-Member -NotePropertyName Mtu1360     -NotePropertyValue "-"   -Force
+            $item | Add-Member -NotePropertyName Grade       -NotePropertyValue "-"   -Force
+            $item | Add-Member -NotePropertyName Hist        -NotePropertyValue $hStr -Force
+            $item | Add-Member -NotePropertyName RelPct      -NotePropertyValue $rPct -Force
+            $mergedList.Add($item)
         }
-    } | Sort-Object Score, LoadPct, AvgMs)
+    }
+
+    # Zero-Loss: keep previously healthy servers from this ISP+Mode that blinked out in this scan (soft decay only)
+    $preservedCount = 0
+    $histKeys = @($histMap.Keys)
+    foreach ($hk in $histKeys) {
+        $hr = $histMap[$hk]
+        if ($hr.Isp -eq $scanIsp -and $hr.Mode -eq $Mode -and -not $currentIps.ContainsKey($hr.IP) -and [int]$hr.SeenOk -ge 1) {
+            # Soft decay on miss
+            $hr.SeenTotal = [int]$hr.SeenTotal + 1
+            $hr.FailCount = [int]$hr.FailCount + 1
+            $hr.Streak    = 0
+            $histMap[$hk] = $hr
+            $rPct = [int][math]::Round(([double]$hr.SeenOk / [double]$hr.SeenTotal) * 100)
+            if ($rPct -ge 40 -or [int]$hr.RealIpWins -ge 1) {
+                $prevScore = [math]::Max(120, 260 + [int]($hr.EmaPing * 0.6) + (Get-ReliabilityBonus -Rec $hr))
+                $mergedList.Add([PSCustomObject]@{
+                    AppSearchName = $hr.AppSearchName; AccessType = $hr.AccessType; IP = $hr.IP; Hostname = $hr.Hostname
+                    Country = $hr.Country; City = $hr.City
+                    AvgMs = [int]$hr.EmaPing; JitterMs = "-"; LossPct = "-"; LoadPct = [int]$hr.LoadPct
+                    DpiProbe = "CACHED_HIST"; DataChannel = "PREV_SCAN"; Mtu1360 = $hr.Mtu1360; Grade = "PREV"
+                    Hist = "$($hr.SeenOk)/$($hr.SeenTotal)"; RelPct = $rPct
+                    Score = $prevScore; Category = $hr.Category
+                })
+                $preservedCount++
+            }
+        }
+    }
+    Save-ServerHistory -Map $histMap
+    if ($preservedCount -gt 0) {
+        Write-Host "  [ZERO-LOSS] Preserved $preservedCount previously-healthy server(s) for '$scanIsp' (ranked by consistency)." -ForegroundColor Cyan
+    }
+
+    $sorted = @($mergedList.ToArray() | Sort-Object Score, LoadPct, AvgMs)
 }
 
 $sorted | Export-Csv -Path $OutCsv -NoTypeInformation -Encoding UTF8
@@ -2338,13 +2502,13 @@ Write-Host "====================================================================
 if ($specResults.Count -gt 0) {
     $specUniqueSub = @(Select-DiverseServers -Servers $specResults -Count 12 -MaxPerSubnet 1 -MaxPerCountry 99)
     Write-Host "`n--- [SPECIALTY] TOP DOUBLE-VPN & OBFUSCATED SERVERS (Unique /24 Subnets, App-Usable) ---" -ForegroundColor Magenta
-    $specUniqueSub | Format-Table Grade, AccessType, AppSearchName, IP, Country, AvgMs, LoadPct, Mtu1360, Score -AutoSize
+    $specUniqueSub | Format-Table Grade, AccessType, AppSearchName, IP, Country, AvgMs, LoadPct, Hist, Mtu1360, Score -AutoSize
 }
 
 Write-Host "--- [STANDARD] TOP PUBLIC SERVERS (Unique /24 Subnets, Searchable in NordVPN App) ---" -ForegroundColor Cyan
 if ($pubResults.Count -gt 0) {
     $pubUniqueSub = @(Select-DiverseServers -Servers $pubResults -Count 15 -MaxPerSubnet 1 -MaxPerCountry 99)
-    $pubUniqueSub | Format-Table Grade, AppSearchName, IP, Country, AvgMs, LoadPct, Mtu1360, Score -AutoSize
+    $pubUniqueSub | Format-Table Grade, AppSearchName, IP, Country, AvgMs, LoadPct, Hist, Mtu1360, Score -AutoSize
 } else {
     Write-Host "  (No Public servers found)" -ForegroundColor Gray
 }
@@ -2352,7 +2516,40 @@ if ($pubResults.Count -gt 0) {
 if ($privResults.Count -gt 0) {
     $privUniqueSub = @(Select-DiverseServers -Servers $privResults -Count 8 -MaxPerSubnet 1 -MaxPerCountry 99)
     Write-Host "--- [PRIVATE] TOP DEDICATED SERVERS (Unique /24, OpenVPN Connect / IKEv2 Only) ---" -ForegroundColor DarkYellow
-    $privUniqueSub | Format-Table Grade, AccessType, AppSearchName, IP, Country, AvgMs, LoadPct, Score -AutoSize
+    $privUniqueSub | Format-Table Grade, AccessType, AppSearchName, IP, Country, AvgMs, LoadPct, Hist, Score -AutoSize
+}
+
+# ==================== SMART BEST SERVER RECOMMENDATION BOX ====================
+$recPool = @($appUsableResults | Where-Object { $_.Grade -ne "FAIL" })
+$isRecPrivate = $false
+if ($recPool.Count -eq 0) {
+    $recPool = @($privResults | Where-Object { $_.Grade -ne "FAIL" })
+    $isRecPrivate = $true
+}
+$topPicks = @(Select-DiverseServers -Servers $recPool -Count 2 -MaxPerSubnet 1 -MaxPerCountry 99)
+
+if ($topPicks.Count -gt 0) {
+    $p1 = $topPicks[0]
+    $p1Hist = if ($p1.Hist -and $p1.Hist -ne "-") { "$($p1.Hist) ($($p1.RelPct)%)" } else { "New (1/1)" }
+    $p1Jit  = if ($p1.JitterMs -and $p1.JitterMs -ne "-") { "$($p1.JitterMs)ms" } else { "-" }
+    $p1Mtu  = if ($p1.Mtu1360) { $p1.Mtu1360 } else { "-" }
+    $p1How  = if ($isRecPrivate) { "Use Option 7 (.ovpn) -> OpenVPN Connect" } else { "Search '$($p1.AppSearchName)' in NordVPN App (or press Enter below)" }
+
+    Write-Host "======================================================================================================" -ForegroundColor Green
+    Write-Host "  >>> RECOMMENDED BEST SERVER TO CONNECT (Score + Consistency + MTU + Low Load) <<<" -ForegroundColor Green
+    Write-Host "======================================================================================================" -ForegroundColor Green
+    Write-Host ("  #1 BEST PICK : {0}  [{1}]  ({2})" -f $p1.AppSearchName, $p1.AccessType, $p1.Country) -ForegroundColor Yellow
+    Write-Host ("     IP Address: {0}  |  Grade: {1}  |  History: {2}" -f $p1.IP, $p1.Grade, $p1Hist) -ForegroundColor White
+    Write-Host ("     Metrics   : Ping {0}ms  |  Jitter {1}  |  Load {2}%  |  MTU: {3}  |  Score: {4}" -f $p1.AvgMs, $p1Jit, $p1.LoadPct, $p1Mtu, $p1.Score) -ForegroundColor Cyan
+    Write-Host ("     How to Use: {0}" -f $p1How) -ForegroundColor Green
+
+    if ($topPicks.Count -ge 2) {
+        $p2 = $topPicks[1]
+        $p2Hist = if ($p2.Hist -and $p2.Hist -ne "-") { "$($p2.Hist)" } else { "1/1" }
+        Write-Host ("  #2 BACKUP    : {0}  [{1}]  |  IP: {2}  |  {3}ms  |  Load: {4}%  |  Hist: {5}  |  {6}" -f `
+            $p2.AppSearchName, $p2.AccessType, $p2.IP, $p2.AvgMs, $p2.LoadPct, $p2Hist, $p2.Mtu1360) -ForegroundColor Gray
+    }
+    Write-Host "======================================================================================================`n" -ForegroundColor Green
 }
 
 Write-Host "--- RECOMMENDED SOFTWARE GUIDE ---" -ForegroundColor White
