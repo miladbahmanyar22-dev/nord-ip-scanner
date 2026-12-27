@@ -1568,7 +1568,7 @@ if ($ProtocolDiagnostic) { Run-ProtocolDiagnostic; exit 0 }
 if ($SetupIkev2)         { Setup-WindowsIkev2; exit 0 }
 if ($ManageCreds)        { [void](Save-NordCredentials); exit 0 }
 if ($ManageDns)          { Manage-WindowsDns; exit 0 }
-if ($AutoTestNordApp)    { Start-NordAppAutoTest; exit 0 }
+if ($AutoTestNordApp)    { [void](Start-NordAppAutoTest); exit 0 }
 if ($FactoryReset)       { Invoke-FactoryReset; exit 0 }
 
 if (-not (Test-Path $DataFile)) {
@@ -2014,9 +2014,9 @@ $specPool = @($sorted | Where-Object { $_.AccessType -in @("Double-VPN", "Obfusc
 $pubPool  = @($sorted | Where-Object { $_.AccessType -eq "Public" -or -not $_.AccessType })
 $privPool = @($sorted | Where-Object { $_.AccessType -notin @("Public", "Double-VPN", "Obfuscated") -and $_.AccessType })
 
-$specPicks = @(Select-DiverseServers -Servers $specPool -Count 18 -MaxPerSubnet 1 -MaxPerCountry 4 -BadSubnets $badSubnets)
+$specPicks = @(Select-DiverseServers -Servers $specPool -Count 18 -MaxPerSubnet 1 -MaxPerCountry 4)
 $pubQuota  = [math]::Max(32, 50 - $specPicks.Count)
-$pubPicks  = @(Select-DiverseServers -Servers $pubPool  -Count $pubQuota -MaxPerSubnet 1 -MaxPerCountry 4 -BadSubnets $badSubnets)
+$pubPicks  = @(Select-DiverseServers -Servers $pubPool  -Count $pubQuota -MaxPerSubnet 1 -MaxPerCountry 4)
 
 $deepList = New-Object System.Collections.Generic.List[object]
 $deepSeen = @{}
@@ -2025,7 +2025,7 @@ foreach ($item in (@() + $specPicks + $pubPicks)) {
     if (-not $deepSeen.ContainsKey($item.IP)) { $deepSeen[$item.IP] = $true; $deepList.Add($item) }
 }
 if ($deepList.Count -lt 50 -and $privPool.Count -gt 0) {
-    $privPicks = @(Select-DiverseServers -Servers $privPool -Count (50 - $deepList.Count) -MaxPerSubnet 1 -MaxPerCountry 4 -BadSubnets $badSubnets)
+    $privPicks = @(Select-DiverseServers -Servers $privPool -Count (50 - $deepList.Count) -MaxPerSubnet 1 -MaxPerCountry 4)
     foreach ($item in $privPicks) {
         if ($deepList.Count -ge 50) { break }
         if (-not $deepSeen.ContainsKey($item.IP)) { $deepSeen[$item.IP] = $true; $deepList.Add($item) }
@@ -2688,7 +2688,7 @@ if ($Mode -eq "IKEv2" -and $sorted.Count -gt 0) {
     }
 } elseif (($Mode -in @("NordWhisper", "Standard", "OpenVpnUdp", "NordLynx")) -and $appUsableResults.Count -gt 0) {
     if ($AutoConnect) {
-        Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt -Endurance:$EnduranceTest
+        [void](Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt -Endurance:$EnduranceTest)
     } else {
         Write-Host "`n>>> Auto-Connect & Verify on top servers?" -ForegroundColor Yellow
         Write-Host "    [1] Fast Verify        (Real IP + 2s Speed Check)            [Enter = Default]" -ForegroundColor Green
@@ -2696,9 +2696,9 @@ if ($Mode -eq "IKEv2" -and $sorted.Count -gt 0) {
         Write-Host "    [N] Skip / No" -ForegroundColor Gray
         $autoNord = (Read-Host "Choose (1, 2, or N, Enter = 1)").Trim()
         if ($autoNord -eq "" -or $autoNord -eq "1" -or $autoNord -match "^[yY]") {
-            Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt
+            [void](Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt)
         } elseif ($autoNord -eq "2") {
-            Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt -Endurance
+            [void](Start-NordAppAutoTest -Candidates $appUsableResults -NoPrompt -Endurance)
         }
     }
 }
